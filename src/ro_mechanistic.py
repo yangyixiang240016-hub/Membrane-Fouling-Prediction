@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+
+EPS = 1e-12
+FOULANT_COLUMNS = ("rof_toc_avg", "ec", "turb", "ph")
+
+
+@dataclass(frozen=True)
+class MechanisticParams:
+    R_m: float
+    beta: float
+    k_cip: float
+    weights: tuple[float, float, float, float]
+
+
+@dataclass
+class SimulationResult:
+    predicted_s3sf: pd.Series
+    R_f: pd.Series
+    C_foulant: pd.Series
+    I_cip: pd.Series
+
+
+@dataclass
+class CalibrationResult:
+    params: MechanisticParams
+    simulation: SimulationResult
+    train_metrics: dict[str, float]
+    validation_metrics: dict[str, float]
+    train_end: pd.Timestamp
+    optimizer_success: bool
+    optimizer_message: str
+    physical_checks: dict[str, object]
+
+
+def normalize01(values: pd.Series | Sequence[float]) -> pd.Series:
+    series = pd.Series(values).astype(float)
+    finite = series.replace([np.inf, -np.inf], np.nan)
+    minimum = finite.min()
+    maximum = finite.max()
+    if not np.isfinite(minimum) or not np.isfinite(maximum) or maximum <= minimum:
+        return pd.Series(np.zeros(len(series)), index=series.index, dtype=float)
+    return ((finite - minimum) / (maximum - minimum)).clip(0.0, 1.0).fillna(0.0)
+
+
+def normalized_weights(weights: Sequence[float] | None = None) -> tuple[float, float, float, float]:
+    if weights is None:
+        return (0.25, 0.25, 0.25, 0.25)
+    arr = np.asarray(weights, dtype=float)
+    if arr.size != 4:
+        raise ValueError("RO 污染指数需要 4 个权重: TOC、EC、浊度、pH")
+    arr = np.clip(arr, 0.0, None)
+    total = arr.sum()
+    if total <= EPS:
+        arr = np.repeat(0.25, 4)
+    else:
+        arr = arr / total
+    return tuple(float(x) for x in arr)
+
+
+def compute_c_foulant(df: pd.DataFrame, weights: Sequence[float] | None = None) -> pd.Series:
+    """RO 复合污染指数：TOC、EC、浊度、(14-pH) 归一化后加权。"""
+    w = normalized_weights(weights)
+    components = pd.DataFrame(index=df.index)
+    components["toc_norm"] = normalize01(pd.to_numeric(df["rof_toc_avg"], errors="coerce"))
+    components["ec_norm"] = normalize01(pd.to_numeric(df["ec"], errors="coerce"))
+    components["turb_norm"] = normalize01(pd.to_numeric(df["turb"], errors="coerce"))
+    components["ph_alkalinity_norm"] = normalize01(14.0 - pd.to_numeric(df["ph"], errors="coerce"))
+    values = components.to_numpy(dtype=float) @ np.asarray(w)
+    return pd.Series(values, index=df.index, name="C_foulant")
+
+
+def cip_effect(cip: pd.Series, schedule: Sequence[float] = (1.0, 0.5, 0.25)) -> pd.Series:
+    values = pd.to_numeric(cip, errors="coerce").fillna(0).to_numpy(dtype=float)
+    effect = np.zeros(len(values), dtype=float)
+    event_indices = np.flatnonzero(values > 0)
+    for idx in event_indices:
+        for offset, multiplier in enumerate(schedule):
+            target = idx + offset
+            if target < len(effect):
+                effect[target] = max(effect[target], float(multiplier))
+    return pd.Series(effect, index=cip.index, name="I_cip")
+
+
+def compute_resistance(df: pd.DataFrame, method: str = "min") -> pd.DataFrame:
+    sf_tc = pd.to_numeric(df["s3sf"], errors="coerce") * pd.to_numeric(df["tcf"], errors="coerce")
+    r_rel = 1.0 / sf_tc.replace(0.0, np.nan)
+    r_rel = r_rel.replace([np.inf, -np.inf], np.nan).ffill().bfill()
+    r_m = estimate_clean_resistance(df, r_rel=r_rel, method=method)
+    result = pd.DataFrame(
+        {
+            "SF_tc": sf_tc,
+            "R_rel": r_rel,
+            "R_f": (r_rel - r_m).clip(lower=0.0),
+        },
+        index=df.index,
+    )
+    result.attrs["R_m"] = float(r_m)
+    return result
+
+
+def estimate_clean_resistance(
+    df: pd.DataFrame, r_rel: pd.Series | None = None, method: str = "post_cip"
+) -> float:
+    if r_rel is None:
+        sf_tc = pd.to_numeric(df["s3sf"], errors="coerce") * pd.to_numeric(df["tcf"], errors="coerce")
+        r_rel = (1.0 / sf_tc.replace(0.0, np.nan)).replace([np.inf, -np.inf], np.nan).ffill().bfill()
+
+    if method == "min":
+        return float(r_rel.min())
+
+    candidates: list[pd.Series] = []
+    cip_series = pd.to_numeric(df.get("cip", 0), errors="coerce").fillna(0)
+    for idx in np.flatnonzero(cip_series.to_numpy() > 0):
+        window = r_rel.iloc[idx : idx + 3]
+        if len(window):
+            candidates.append(window)
+    if candidates:
+        value = pd.concat(candidates).median()
+        if np.isfinite(value):
+            return float(value)
+    return float(r_rel.min())
+
+
+def flux_lmh_to_m_per_day(flux_lmh: pd.Series) -> pd.Series:
+    return pd.to_numeric(flux_lmh, errors="coerce").ffill().bfill() * 24.0 / 1000.0
+
+
+def simulate_mechanistic(
+    df: pd.DataFrame, params: MechanisticParams, R_f0: float | None = None
+) -> SimulationResult:
+    r_m = max(float(params.R_m), EPS)
+    beta = max(float(params.beta), 0.0)
+    k_cip = max(float(params.k_cip), 0.0)
+    c_foulant = compute_c_foulant(df, params.weights)
+    i_cip = cip_effect(df.get("cip", pd.Series(0.0, index=df.index)))
+    flux = flux_lmh_to_m_per_day(df["stage_3_flux"]).reindex(df.index)
+    tcf = pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().to_numpy(dtype=float)
+
+    if R_f0 is None:
+        first_sf = float(pd.to_numeric(df["s3sf"], errors="coerce").ffill().bfill().iloc[0])
+        first_tcf = float(pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().iloc[0])
+        R_f = max(1.0 / max(first_sf * first_tcf, EPS) - r_m, 0.0)
+    else:
+        R_f = max(float(R_f0), 0.0)
+
+    predicted = np.zeros(len(df), dtype=float)
+    resistance = np.zeros(len(df), dtype=float)
+    c_values = c_foulant.to_numpy(dtype=float)
+    cip_values = i_cip.to_numpy(dtype=float)
+    flux_values = flux.to_numpy(dtype=float)
+
+    for i in range(len(df)):
+        resistance[i] = R_f
+        predicted[i] = 1.0 / (max(r_m + R_f, EPS) * max(tcf[i], EPS))
+        dR_f = beta * flux_values[i] * c_values[i] - k_cip * cip_values[i] * R_f
+        R_f = max(R_f + dR_f, 0.0)
+
+    return SimulationResult(
+        predicted_s3sf=pd.Series(predicted, index=df.index, name="s3sf_mech_pred"),
+        R_f=pd.Series(resistance, index=df.index, name="R_f_mech"),
+        C_foulant=c_foulant,
+        I_cip=i_cip,
+    )
+
+
+def train_validation_split(df: pd.DataFrame, train_fraction: float = 0.7) -> tuple[pd.DataFrame, pd.DataFrame]:
+    split = max(1, min(len(df) - 1, int(len(df) * train_fraction)))
+    return df.iloc[:split].copy(), df.iloc[split:].copy()
+
+
+def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> CalibrationResult:
+    train, validation = train_validation_split(df, train_fraction)
+    r_m_init = estimate_clean_resistance(train, method="post_cip")
+    r_m_init = max(r_m_init, EPS)
+    c_init = compute_c_foulant(train)
+    j_init = flux_lmh_to_m_per_day(train["stage_3_flux"])
+    denom = max(float((j_init * c_init).mean()), EPS)
+    beta_init = max(0.001 * r_m_init / denom, 1e-6)
+
+    x0 = np.array([r_m_init, beta_init, 0.5, 0.25, 0.25, 0.25, 0.25], dtype=float)
+    bounds = [
+        (max(r_m_init * 0.1, EPS), max(r_m_init * 10.0, r_m_init + EPS)),
+        (0.0, max(r_m_init * 50.0, 1.0)),
+        (0.0, 5.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+    ]
+
+    y_train = pd.to_numeric(train["s3sf"], errors="coerce").ffill().bfill()
+
+    def objective(x: np.ndarray) -> float:
+        params = MechanisticParams(
+            R_m=float(x[0]),
+            beta=float(x[1]),
+            k_cip=float(x[2]),
+            weights=normalized_weights(x[3:7]),
+        )
+        sim = simulate_mechanistic(train, params)
+        residual = y_train - sim.predicted_s3sf
+        return float(np.mean(np.square(residual)))
+
+    opt = minimize(objective, x0=x0, bounds=bounds, method="L-BFGS-B", options={"maxiter": 500})
+    best = opt.x if opt.success or np.isfinite(opt.fun) else x0
+    params = MechanisticParams(
+        R_m=float(best[0]),
+        beta=float(best[1]),
+        k_cip=float(best[2]),
+        weights=normalized_weights(best[3:7]),
+    )
+    simulation = simulate_mechanistic(df, params)
+    train_metrics = regression_metrics(train["s3sf"], simulation.predicted_s3sf.loc[train.index])
+    validation_metrics = regression_metrics(validation["s3sf"], simulation.predicted_s3sf.loc[validation.index])
+    physical_checks = physical_reasonableness(df, params, simulation)
+    return CalibrationResult(
+        params=params,
+        simulation=simulation,
+        train_metrics=train_metrics,
+        validation_metrics=validation_metrics,
+        train_end=train.index[-1],
+        optimizer_success=bool(opt.success),
+        optimizer_message=str(opt.message),
+        physical_checks=physical_checks,
+    )
+
+
+def regression_metrics(y_true: pd.Series, y_pred: pd.Series) -> dict[str, float]:
+    y_true = pd.to_numeric(y_true, errors="coerce").astype(float)
+    y_pred = pd.to_numeric(y_pred, errors="coerce").astype(float)
+    valid = y_true.notna() & y_pred.notna()
+    if valid.sum() == 0:
+        return {"rmse": np.nan, "mae": np.nan, "r2": np.nan}
+    return {
+        "rmse": float(np.sqrt(mean_squared_error(y_true[valid], y_pred[valid]))),
+        "mae": float(mean_absolute_error(y_true[valid], y_pred[valid])),
+        "r2": float(r2_score(y_true[valid], y_pred[valid])) if valid.sum() > 1 else np.nan,
+    }
+
+
+def physical_reasonableness(
+    df: pd.DataFrame, params: MechanisticParams, simulation: SimulationResult
+) -> dict[str, object]:
+    j_avg = float(flux_lmh_to_m_per_day(df["stage_3_flux"]).mean())
+    c_avg = float(simulation.C_foulant.mean())
+    daily_growth = params.beta * j_avg * c_avg
+    max_allowed = 0.05 * params.R_m
+    post_cip_r_m = estimate_clean_resistance(df, method="post_cip")
+    return {
+        "beta_positive": params.beta > 0,
+        "k_cip_positive": params.k_cip > 0,
+        "R_m": params.R_m,
+        "post_cip_R_rel_median": post_cip_r_m,
+        "R_m_close_to_post_cip": bool(abs(params.R_m - post_cip_r_m) <= max(0.2 * post_cip_r_m, EPS)),
+        "daily_growth": daily_growth,
+        "daily_growth_le_5pct_Rm": bool(daily_growth <= max_allowed),
+        "weights": params.weights,
+    }

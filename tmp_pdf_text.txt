@@ -1,0 +1,492 @@
+
+
+===== PAGE 1 =====
+Membrane Fouling Forecasting & Condition-Based Maintenance-Clean
+Scheduling1
+Based on Shek Wu Hui STW information pack — MBR Stream (Bioreactor No.1 + Membrane Filtration
+System No.1): Site-Specific Proposal
+1. Purpose and scope
+This proposal adapts the grey-box fouling-forecasting architecture to the SWHSTW MBR stream. The
+framework is hybrid, combining three complementary layers: a mechanistic physical core that carries the
+dynamics, data-driven recursive state estimation (an Extended Kalman Filter) that makes the latent fouling
+state observable, and a single machine-learned term (g (·)) that supplies the foulant-propensity forecast. It
+θ
+characterises the plant from a fouling standpoint, inventories the available SCADA measurements, assesses the
+achievable scope, and defines a tailored five-channel shared-state estimator with condition-based
+maintenance-clean (MC) scheduling anchored to the plant’s own stable-operating-zone envelope.
+2. Background and literature context
+This section places the proposed approach in the context of recent work (mainly 2022–2026) on data-driven
+and hybrid membrane-fouling forecasting for submerged MBRs. The literature falls into three lineages now
+converging on the grey-box. Mechanistic resistance-in-series and pore-blocking models capture the physics but
+require demanding calibration, and no single blocking law reproduces full-scale behaviour. Black-box machine
+learning achieves high in-sample accuracy but largely nowcasts an aggregate signal and does not transfer
+between plants well. Hybrid, physics-informed models embed mechanistic structure inside a learned model
+and have been shown to extrapolate beyond the training envelope where black-box models fail — the central
+argument for the approach taken here. The strongest 2024–2026 full-scale demonstrations forecast a
+separated (irreversible) fouling indicator rather than aggregate TMP, and the best-instrumented add a spectral
+window onto the foulant fraction itself.
+2.1 Annotated bibliography of core references
+[1] Kovacs, D.J., et al. (2022). Membrane fouling prediction and uncertainty analysis using machine learning.
+Journal of Membrane Science, 660, 120817.
+Approach. RF, ANN and LSTM regression of stage-wise TMP (before/during/after backpulse) on four years of
+full-scale data, with hyperparameter-uncertainty and extreme-value analysis. Result. random forest best (test
+R² ≈ 0.93–0.99) with the tightest prediction band; LSTM under-shoots at extreme values. Limitation. nowcasts
+an already-metered aggregate (TMP); high R² largely reflects autocorrelation and cleaning-calendar counters;
+weakest at the operationally critical extremes; single plant, no transfer. Relevance. the black-box baseline this
+approach must improve on — forecast horizon, a normalised target, tail accuracy and transferability.
+[2] Zhu et. al. (2025). Predicting membrane fouling of submerged MBR plants using machine learning.
+Environmental Science & Technology. 59, 10010−10021.
+Approach. Seq2Seq LSTM with bespoke denoising; forecasts permeability (separated irreversible fouling) one
+day ahead for a full-scale submerged MBR. Result. one-day-ahead irreversible-fouling forecast at MAPE < 6.5%
+1 This document was formatted with the assistance of an AI tool. As a result, there may be inconsistent formatting
+throughout the document.
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 1
+
+
+===== PAGE 2 =====
+and R² > 0.87 on two independent test sets, across varying flux, cleaning and feedwater. Limitation. still
+essentially black-box with a physically-chosen target; transferability beyond the calibration plant unproven;
+limited mechanistic interpretability. Relevance. the strongest demonstrated full-scale forecaster of the correct
+(irreversible) target; validates the forecast-not-nowcast premise adopted here.
+[3] Lai et. al. (2026). Intelligent fouling monitoring in membrane-based wastewater treatment. Nature
+Sustainability. 9, 533–543.
+Approach. online UV-Vis and fluorescence spectral fingerprints feeding a data–knowledge co-driven model for
+fouling-tendency prediction and early warning, validated on a full-scale MBR. Result. fouling-tendency forecast
+5–7 days ahead at R² > 0.80; spectral fingerprints profile the molecular structures responsible for fouling.
+Limitation. requires spectral instrumentation on the supernatant side; pilot demonstration, the model still
+needs site calibration. Relevance. the most complete template — it solves foulant-observability with hardware
+and delivers real planning lead time, directly validating the supernatant fluorescence / UV-Vis observer this
+proposal flags as the key upgrade.
+[4] Saeedi Garakani, S., Hassanabadi, M., Chew, J.W. (2026). A physics-informed neural network for
+interpretable membrane-fouling prediction. Separation and Purification Technology, 394, 137512. (including
+2025 paper of the same group).
+Approach. a physics-informed neural network embedding the four Hermia blocking laws in one constrained
+model, with adaptive weighting for smooth transitions between mechanisms. Result. identifies stage
+transitions and quantifies each mechanism’s contribution at high accuracy while remaining interpretable.
+Limitation. demonstrated on controlled filtration datasets, not a full-scale municipal MBR with its noise and
+regime shifts. Predicts the aggregate normalised flux decline within a single filtration run. Does not separate
+reversible (cake) from irreversible (chemically-reversible residual) fouling. Lacks support for maintenance
+scheduling. Relevance. the methodological frontier.
+[5] Niu C., Li B., Wang Z (2023). Using artificial intelligence-based algorithms to identify critical fouling factors
+and predict fouling behavior in anaerobic membrane bioreactors. Journal of Membrane Science, 687, 122076.
+Approach. interpretable ML (feature importance, partial dependence) on continuous anaerobic-MBR
+operation, linking EPS characteristics to fouling. Result. the SMP protein-to-carbohydrate ratio is identified as
+the single most critical fouling factor. Limitation. Black box; anaerobic-MBR context; correlational; relies on
+laboratory EPS/SMP fractionation. Relevance. the evidential basis for treating supernatant SMP / biopolymer
+as the binding foulant state, and for prioritising its measurement.
+[6] Ghasemzadeh, K., et al. (2026). Hybrid models, digital twins and digital shadows for sustainable
+membrane technologies: a critical review. Advanced Membranes, 8, 100219.
+Approach. critical review of hybrid ML–physics models and the digital-model / digital-shadow / digital-twin
+hierarchy for membrane processes. Result. hybrid ML+physics improves fouling prediction and efficiency; true
+closed-loop twins differ from shadow-grade monitoring. Limitation. a review with no new validation; much
+published “twin” work is in fact shadow-grade. Relevance. frames the overall approach and supplies the
+twin/shadow distinction used for honest scope language in this proposal.
+[7] Kim et. al. (2013). Prediction and identification of MBR fouling mechanism using a combined mechanistic
+model. Industrial & Engineering Chemistry Research. 52, 17198-17205.
+Approach. a combined constant-flow blocking model (four mechanisms) versus single-mechanism models on
+pilot MBR data. Result. the combined model predicts better because real fouling reflects several simultaneous
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 2
+
+
+===== PAGE 3 =====
+mechanisms; a single blocking law is insufficient. Limitation. pilot scale; parameter non-uniqueness across
+combined mechanisms. Relevance. justifies the multi-mechanism mechanistic backbone and warns of the
+identifiability trap the motivates the hierarchical calibration process.
+[8] Sabia et. al. (2014). Online monitoring of MBR fouling by transmembrane pressure and permeability
+(VITO MBR-VFM fouling sensor). Separation and Purification Technology. 122, 297-305.
+Approach. a dedicated crossflow fouling sensor giving simultaneous reversible and irreversible fouling-
+propensity of a mixed liquor in one test, alongside online TMP / permeability. Result. reversible and
+irreversible propensity differ markedly by HRT–SRT; online permeability correlates negatively with measured
+propensity. Limitation. adds a hardware fouling cell; periodic test rather than continuous. Relevance. a
+hardware option for direct fouling-propensity observation — an alternative or complement to the supernatant
+soft sensor for the foulant-state channel.
+3. Plant characterisation (fouling-relevant)
+The MBR stream is a single new train: Bioreactor No.1 (pre-anoxic → four aerobic zones with a Zone-4 swing
+zone → post-anoxic, with mixed-liquor recirculation and RAS) discharging mixed liquor to a common chamber
+that distributes to five membrane filtration channels (with civil provision for channels 6–8). Pre-treatment is a
+2 mm rotating drum screen with continuous backwash — strong membrane protection. Permeate is pumped
+to storage and the existing UV channel, then to Ng Tung River / future reclaimed-water use.
+Filtration is relaxation-based, not physical back-pulse: a filtration phase (~12 min, scour air on, ML feed on,
+permeate pump on, with pipework primed first) alternates with a relaxation phase (~1 min, scour air on,
+permeate pump off). Duty channels cut in/out on the BR1 hydrostatic level sensor at staged thresholds (Ch.1
++6.72/+6.70 mPD; Ch.2/3 +6.82/+6.80; Ch.4/5 +7.00/+6.95 mPD).
+Cleaning regime, per the information pack: MC is a weekly (7-day), calendar/manual NaOCl chemically-
+enhanced backflush — reverse the permeate flow, backflow permeate from the other channels through the
+target channel, dose 12.5% NaOCl on the permeate pipework. Recovery cleaning is the eleven-step CIP (drain
+→ permeate fill → aerate → chemical fill/soak with citric acid and NaOCl → drain → refill → relaxation →
+recirculate). The plant already frames operation on a flux-vs-TMP “stable operating zone” and already triggers
+automatic chemical backwash on performance decay — a decision envelope the model can anchor to directly.
+4. Mechanistic basis for the measurement requirements
+The sensor set is to support the two governing relations — Darcy’s law for flow through a fouling membrane,
+and the mass balance for how the fouling layer grows. This pins down the requirement on sensors, with the
+SWHSTW instruments mapped against it in §4.6.
+4.1 The driving relation (Darcy’s law)
+Permeate flux is the pressure driving force divided by viscosity times total hydraulic resistance; fouling is the
+growth of that resistance:
+!"#
+𝐽 = , 𝑅 = 𝑅 + 𝑅 + 𝑅 (1)
+' ( )
+$·&
+Three quantities must be measured to observe R, because R is the only term that cannot be read directly. TMP
+is the driving force; without it, high flux from a clean membrane cannot be distinguished from high flux because
+the pump is pulling harder. Flux J is the response; at fixed pressure, flux and resistance are reciprocal, so the
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 3
+
+
+===== PAGE 4 =====
+flow is needed to solve for R (flux = permeate flow ÷ membrane area). Temperature enters through viscosity
+μ(T): water viscosity falls ~2–3% per °C, so part of any winter TMP rise is simply colder, thicker water rather
+than fouling. Dividing it out is the mechanistic act of stripping the hydraulic and viscosity effects — which is
+why the model state is the normalised resistance R* = TMP/(μ·J), not raw TMP.
+4.2 Separating the three resistances by cleaning response
+R lumps three physically distinct layers that live on three timescales and respond to three cleaning actions —
+which is exactly how they are separated. R (clean membrane) is constant between recovery cleans and is
+m
+measured once by a clean-water flux test immediately after CIP; it fixes the zero of the fouling scale. R
+c
+(reversible cake) is the loosely-deposited layer that relaxation and air scour lift off each cycle; it appears as the
+resistance rise within a filtration cycle and is vanishes after relaxation. R (irreversible / chemically-reversible
+f
+residual) is what relaxation does not remove and NaOCl partially does — the slow accumulation that decides
+when to clean, which is the prediction target. Attributing resistance to the correct parts therefore requires
+knowledge of the cycle phase (filtration vs relaxation) and the cleaning-event timing.
+4.3 The deposition mechanism — what drives the growth
+Cake-filtration theory gives the growth law for the target resistance:
+*&!
+∝ 𝛼 ·𝐽·𝑐 ·𝛷 − 𝑘 ·𝑢 ·𝑅 (2)
+, - ". ". )
+*+
+Read the source term literally: foulant arrives at the membrane at a rate equal to the permeate velocity J times
+the foulant concentration c in the liquid being drawn through, with Φ the irreversible fraction. Two
+b
+measurements are demanded. Flux J appears again. The supernatant foulant concentration c (biopolymer /
+b
+SMP) is the mass being deposited — the mechanistic source of fouling, indispensable in principle, and the one
+quantity SWHSTW does not measure. As a result, §4.4 elaborates on how c can be inferred from the processes
+b
+that produce and remove it (the latent-β formulation).
+4.4 Why the biology must be measured — the production mechanism
+Because c cannot be read directly, it is reconstructed from the activated-sludge processes that generate
+b
+SMP/EPS, which have three mechanistic origins. Substrate-linked production (UAP): biomass secretes
+utilisation-associated products in proportion to substrate uptake, so foulant production tracks organic load and
+its transients — a storm or industrial slug raises fouling propensity. Sludge-age-linked production (BAP):
+biomass decay releases products that accumulate with sludge age, so production depends on MLSS (how much
+biomass) and SRT (how old). Stress-linked production: under oxygen limitation or anoxic/toxic shock, cells up-
+regulate protective EPS, so DO (low-DO duration) and ORP (anoxic excursions, upsets) are mechanistic
+predictors of SMP spikes. Temperature recurs here too — cold water slows the hydrolysis that degrades SMP,
+so SMP accumulates in winter. These signals do not measure c ; they forecast when it will rise, which is what
+b
+gives the model lead time on the predictable episodes. These measurements help to establish a soft sensor for
+c that can be used in predicting R.
+b f
+4.5 The two competing removal rates
+The deposition and residual terms each have a removal mechanism that must be measured. Scour air sets the
+crossflow shear that sweeps loosely-attached material off the membrane before it consolidates, so it
+modulates how much deposited foulant becomes removable cake versus irreversible — hence a dedicated
+scour-air flowmeter (physically distinct from the process-aeration air). NaOCl dose oxidatively degrades the
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 4
+
+
+===== PAGE 5 =====
+biopolymer gel during MC; it is the removal term acting on R and the only thing (short of CIP) that pulls R back
+f f
+down — hence the MC event and dose record is required to capture dynamics of R.
+f
+4.6 Mechanistic requirement mapped to SWHSTW instruments
+Quantity required Governing role (why) SWHSTW instrument
+TMP Darcy driving force — numerator of R (Eq. 1) Header pressure + MFT/BR1 level (static
+head)
+Permeate flux J Darcy response and convective deposition Permeate flowmeter (per channel) ÷ area
+velocity [need to confirm]
+Temperature → μ(T) Strips viscosity confounder; SMP-hydrolysis BR1 PH&T probe
+kinetics
+Cycle phase + cleaning Attribute resistance to R / R / R compartments Relaxation logic; MC/CIP logs; duty status
+m c f
+events
+Foulant conc. c Mass source term in dR/dt (Eq. 2) Not measured — inferred (latent β)
+b f
+Organic load (UAP driver) Substrate-linked SMP production Settled-sewage flow + pre-anoxic NH₄
+(MBR_BR1_NH0201)
+MLSS, SRT (BAP driver) Sludge-age-linked SMP production MBR_BR1_TSS_SS0201 + SAS wasting →
+SRT
+DO, ORP (stress driver) Stress-linked EPS production MBR_BR1_DO0201, MBR_BR1_ORP0201
+Scour air (SADm) Shear limiting cake / sets irreversible fraction Scour-air flowmeter
+NaOCl dose Chemical removal of R MC dosing record / event log
+f
+Mechanistic bottom line: the observation side (Darcy’s law) is fully instrumented at SWHSTW — pressure, flow,
+level and temperature give a clean per-channel normalised resistance, the genuine fouling state. The growth
+side splits into a transport term (J, measured) and a source term (c , not measured). The entire bank of
+b
+biological sensors — MLSS, SRT, DO, ORP, load — exists to reconstruct the c from the processes that produce
+b
+it; they are a mechanistic proxy for the missing source term, not independent inputs. This is precisely why a
+supernatant optical sensor is the highest-leverage addition: it would measure c directly, collapsing the indirect
+b
+inference chain into one observation and turning a model that infers the deposition rate from its causes into
+one that measures it.
+5. Available measurements and SCADA inventory
+Operational data are historised on SWH-HIS001 (SQL, ~3 s cyclic logging). Confirmed tags and instruments from
+the information pack are listed below; the set is complete, with the notable exception of any foulant-
+observability (supernatant-side optical) channel.
+SCADA tag / instrument Quantity (unit) Notes
+Confirmed SCADA tags (SWH-HIS001)
+MBR_BR1_NH0201 Pre-anoxic NH₄-N (mg/L) Load / nitrification proxy
+MBR_BR1_NH0202 / NH0203 Aerobic Zone 2 / Zone 4 NH₄-N Process state
+(mg/L)
+MBR_BR1_NH0204 Post-anoxic NH₄-N (mg/L) Process state
+MBR_BR1_DO0201 Aerobic dissolved oxygen (mg/L) Per-zone DO control point
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 5
+
+
+===== PAGE 6 =====
+SCADA tag / instrument Quantity (unit) Notes
+MBR_BR1_ORP0201 Pre-anoxic ORP (mV) Anoxic-state / upset indicator
+MBR_BR1_TSS_SS0201 MLSS (mg/L) Realistic 5,300–5,800 mg/L range
+MBR_AB2_AF_FT0303 Process air flow (Nm³/hr) Bioreactor aeration
+MBR_MFTS_…RAS_Total_Flow RAS total flow (L/s) Membrane-tank return
+MBR_PST1_NH0301 / _TN0301_NH3 / Permeate NH₃ / NOₓ (mg/L) Effluent quality (not foulant)
+_NOX
+Instruments cited in the pack (tag to confirm)
+Header pressure sensors (filtration Suction pressure (kPa) Per-channel — basis of TMP
+headers)
+Permeate flowmeter (filtration Permeate flow (m³/h) Per-channel — basis of flux
+pipework)
+Scour-air flowmeter (air-scouring Scour air flow (Nm³/h) Distinct from process air; gives SADm
+pipework)
+Settled-sewage flowmeter (to pre- Feed flow (m³/h) Load / wet-weather transient
+treatment)
+BR1 & MFT level / hydrostatic sensor Level (mPD) Static head; duty cut-in/out
+(HS)
+BR1 PH&T probe Temperature (°C), pH Viscosity μ(T) correction
+Permeate pH & turbidity (filtration pH, NTU Integrity / breach monitor — see §9
+pipework)
+MC / CIP event logs; NaOCl & citric- Status, dose Cleaning actuation record
+acid dosing
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 6
+
+
+===== PAGE 7 =====
+6. Tailored model — five-channel shared-state estimator
+The model is best understood as three complementary layers within one hybrid framework, ordered by how
+much each carries. The mechanistic core — the resistance balance, Darcy relation and deposition / removal
+terms — supplies the structure and dynamics, with its parameters fixed from physical characterisation rather
+than fitted freely. The recursive estimator (the Extended Kalman Filter of §6.1) assimilates the cycle-by-cycle
+measurements to estimate the fouling states that cannot be observed directly; it is data-driven but learns no
+functional relationship. The single machine-learned term (g (·), §6.2) induces from data the one relationship
+θ
+the physics does not provide — how the process drivers map to fouling propensity — and it is the only learned
+element, deliberately the smallest, most constrained and last-fitted part. This separation is what distinguishes
+the approach from a black-box predictor, which folds state inference, dynamics and input–output mapping into
+one learned function and so memorises site-specific artefacts such as the cleaning calendar. Should g (·) fail its
+θ
+acceptance gate (§6.2), the framework degrades gracefully to a purely mechanistic estimator.
+Figure 1. The three layers of the hybrid framework: a mechanistic core, a data-driven recursive estimator (EKF), and a single
+machine-learned term (g (·)).
+θ
+The five channels filter the same mixed liquor from the common chamber, so fouling propensity is a shared
+sludge-state. It can be modelled as one common latent state β driving all channels, plus a slow per-
+common
+channel offset b for membrane-specific condition (age, residual fouling, integrity). The state per channel is the
+i
+temperature- and flux-normalised resistance (Eq. 3); its MC-relevant component R evolves by Eq. 4; the
+f,i
+common state follows the drift form (Eq. 5) and the offsets a slow random walk (Eq. 6).
+𝑅∗ (𝑡) =
+!"#"(+)
+= 𝑅 + 𝑅 (𝑡) + 𝑅 (𝑡) (3)
+/ ',/ (,/ ),/
+$(!)·2"(+)
+*&!,"
+= 𝐽(𝑡)·(𝛽 (𝑡) + 𝑏(𝑡)) − 𝑘 ·𝑢 (𝑡)·𝑅 (𝑡) (4)
+/ (4''45 / ". ".,/ ),/
+*+
+*6$%&&%'
+= −𝜆·(𝛽 − 𝛽̂ ) + 𝑤, 𝛽̂ = 𝑔 (𝑙𝑜𝑎𝑑,𝑀𝐿𝑆𝑆,𝑆𝑅𝑇,𝛥𝑇,𝐷𝑂,𝑂𝑅𝑃,𝜌) (5)
+*+ (4''45 789* 789* :
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 7
+
+
+===== PAGE 8 =====
+*-"
+= −𝜆 ·𝑏 + 𝑤, 𝜌(𝑡) = 𝑚𝑒𝑎𝑛 𝑜𝑣𝑒𝑟 𝑖 𝑜𝑓 [
+&∗",(') = &∗",*+,(]
+(6)
+- / /
+*+ +!"-.
+Estimating one common state through five resistance trajectories turns a weakly-identifiable latent variable
+into a genuinely identifiable one (five innovations per cycle, variance reduction). It also yields a free diagnostic
+with no new sensor: if all five R rise together the sludge has become more fouling-prone (a β event); if
+f,i common
+one channel diverges, that membrane is faulty or overdue. The common within-cycle reversible-fouling rate
+ρ(t) — the post-relaxation-to-end-of-filtration resistance rise averaged across channels (Eq. 6) — is a free online
+foulant-load proxy standing in for the absent supernatant sensor, and because the sludge is common it is a
+clean sludge-state signal rather than a single-membrane artefact.
+6.1 State estimation (Extended Kalman Filter)
+The model is run as a recursive state estimator — an Extended Kalman Filter (EKF), or equivalently a moving-
+horizon estimator — over the augmented state comprising, for each in-service channel, the irreversible residual
+resistance R and the per-channel offset b, together with the single common fouling-propensity state β .
+f,i i common
+At each filtration cycle the EKF performs two steps: a prediction step that advances the state through the
+physics equations (Eqs. 3–6), and a correction step that updates it against the newly observed post-relaxation
+normalised-resistance baseline of each in-service channel. Because the five channels share β , every cycle
+common
+delivers up to five innovations for that one state, which is what makes it identifiable. The filter also propagates
+uncertainty — the source of the confidence bands on R and on the time-to-threshold forecast — and it
+f,i
+accommodates the multi-rate nature of the data: the resistance baselines update every cycle, while the slower
+process drivers and any laboratory anchor update on their own cadences. The same estimator is used in every
+phase of the rollout; what changes between phases is only how the drift of β is supplied (Eq. 5).
+common
+6.2 Foulant-propensity predictor (g (·))
+θ
+The predictor g (·) — the machine-learned element of the framework — supplies the drift target β{ toward
+θ pred
+which the EKF mean-reverts β (Eq. 5); it does not estimate β itself, which is the EKF’s role. Its only
+common common
+task is to anticipate where propensity is heading from the process conditions, ahead of the resistance response.
+Because its training target is a latent state seen only through the EKF, and because a single bioreactor yields
+few independent observations, g (·) must be the smallest and most constrained component of the model:
+θ
+• Form. A positive, near-linear map — a nominal propensity scaled by the exponential of a small linear
+combination of standardised, mechanistically-engineered drivers (load, MLSS, sludge age, low-DO
+duration, temperature and the lagged reversible-fouling rate ρ). A single shallow layer may be added
+only if the linear form demonstrably underfits, and then only regularised toward it.
+• Sign constraints. The driver coefficients are constrained to the known mechanism — propensity rising
+with load, with sludge age beyond the favourable window, with low-DO duration, with colder
+temperature and with ρ. These constraints are the main defence against fitting a physically implausible
+relationship to calibration noise.
+• No circularity. The reversible-fouling rate ρ enters strictly lagged and taken from the observed baseline,
+never from the model’s own state, so the predictor of propensity is not driven by the fouling it is meant
+to anticipate.
+• Fit last, on residuals. g (·) is fitted after all physics parameters are fixed, against the EKF trajectory of
+θ
+β obtained with g (·) disabled (β advanced as a plain mean-reverting random walk). It is never
+common θ common
+co-fitted with the physics parameters.
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 8
+
+
+===== PAGE 9 =====
+• Acceptance gate. g (·) is licensed only if, on data withheld from calibration, it performs no worse than
+θ
+the no-g (·) random-walk baseline and adds genuine anticipation on disturbance episodes (cold-water,
+θ
+high-load). If it does not, it is dropped.
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 9
+
+
+===== PAGE 10 =====
+7. Condition-based MC scheduling logic
+The plant currently cleans every channel on a fixed weekly schedule. The proposed logic replaces the calendar
+with a forecast of each channel’s approach to the plant’s own stable-operating-zone boundary.
+1. Observe. Each cycle, sample R* at the post-relaxation, start-of-filtration baseline. Window out the
+i
+prime-pipework start, the 1-min relaxation, and all MC / CIP / standby periods (during MC the channel’s
+flow and pressure are non-physical due to cross-channel permeate backflow).
+2. Estimate. Run the shared-β EKF (Eqs. 3–6): update β and each R / b from the five baselines; drive
+common f,i i
+β ’s drift with β{ from the SCADA predictors and ρ.
+common pred
+3. Forecast. For each channel, forward-integrate Eq. 4 with u =0, J from the duty plan and β held at
+MC i common
+(or relaxing from) its estimate, to obtain the time-to-threshold τ* against the stable-zone boundary
+i
+R* (Eq. 7).
+stable
+𝜏 ∗ = 𝑚𝑖𝑛{ 𝜏 ∶ 𝑅∗ (𝑡 +𝜏) ≥ 𝑅∗ }, 𝑠𝑐ℎ𝑒𝑑𝑢𝑙𝑒 𝑀𝐶 𝑤ℎ𝑒𝑛 𝜏 ∗ < 𝐻 (7)
+/ / , >+?-@9 /
+4. Decide. Schedule MC for channel i when τ* falls below the planning horizon H, and slot it into a low-flow
+i
+trough (from BR1 level / settled-sewage flow) rather than at a fixed weekday.
+5. Knee guard. Track each channel’s MC recovery ratio (R removed per clean). When it falls below
+f,i
+threshold — a weekly MC no longer restoring baseline — schedule a CIP, not another MC.
+6. Divergence diagnostic. If all five R rise together, attribute to β (sludge) and expect synchronised
+f,i common
+MC demand; if one channel diverges, flag it as membrane-specific (fault or overdue) and prioritise
+inspection / that channel’s clean.
+8. Phased rollout
+• Phase 0 — data readiness: historise the required tags at adequate resolution; create clean MC / CIP /
+relaxation / standby flags; confirm [confirm] items — per-channel flow & pressure availability,
+membrane area per channel, and the numeric stable-zone boundary (flux/TMP).
+• Phase 1 — Digital shadow: build the per-channel R* observation and the shared-β EKF in latent form
+i
+(β as random walk). Run alongside the weekly MC; validate against observed permeability decay
+common
+and MC-recovery; fix R* empirically from the stable-zone envelope.
+stable
+• Phase 2 — Predictive feedforward: add the β{ regression from the SCADA drivers and ρ; switch MC
+pred
+from calendar to condition-based (§7); enable the divergence diagnostic and CIP-knee guard. This is the
+recommended steady-state configuration with current instrumentation.
+• Phase 3 — optical upgrade (full feedforward): install an online supernatant-side fluorescence or UV-Vis
+sensor on a defloccced BR1 mixed-liquor side-stream, anchored by periodic LC-OCD biopolymer.
+Promote β from latent to observed and extend the forecast horizon to multiple days. This is the
+common
+single highest-leverage enhancement and the only thing the otherwise-excellent instrumentation lacks.
+9. Plant-specific cautions and assumptions to confirm
+• Permeate pH and turbidity are integrity / breach monitors, not foulant observers — never feed them as
+c or β inputs.
+b
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 10
+
+
+===== PAGE 11 =====
+• TMP is derived from header suction plus membrane static head (from MFT level); the construction must
+respect the relaxation cycle, the prime-pipework start, and duty on/off. Do not integrate β for a standby
+channel.
+• Cleaning is relaxation-based, not back-pulse: reversible cake R is removed by relaxation + scour, so R is
+c f
+read at the post-relaxation baseline; the MC removal term acts on the NaOCl CEB events.
+• Without a supernatant optical sensor, multi-day feedforward is limited to the predictable (load /
+temperature / SRT-driven) component. A storm or industrial slug that spikes SMP is detected fast (ρ jump)
+but not pre-empted — the predictive layer here anticipates the routine and gives fast feedback on the
+surprise.
+• Commissioning of the provisional alum (P removal) and methanol (denitrification) facilities will shift
+floc/EPS and fouling behaviour — add their doses as covariates from the first day of dosing.
+• Confirm membrane area per channel, per-channel permeate/pressure instrumentation, and the numeric
+stable-zone boundary are placeholders pending design / SCADA data.
+• Single bioreactor — no sludge diversity to exploit; identifiability rests on the five common-sludge
+channels (the shared-β structure).
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 11
+
+
+===== PAGE 12 =====
+Appendix A. Symbols
+Symbol Meaning (unit)
+i Channel index, i = 1…5 (provision for 6–8)
+R* Temperature- and flux-normalised total resistance, channel i (m⁻¹)
+i
+R ,i Clean-membrane resistance, channel i; reset at CIP (m⁻¹)
+m
+R,i Reversible cake resistance; removed by relaxation + scour (m⁻¹)
+c
+R Irreversible / chemically-reversible residual resistance — the MC target (m⁻¹)
+f,i
+TMP_i Transmembrane pressure, channel i (header suction + static head) (kPa)
+J Permeate flux, channel i (LMH)
+i
+μ(T) Permeate viscosity vs temperature; fixed correlation, not fitted (Pa·s)
+β Common (shared sludge-state) fouling-propensity, all channels (m⁻¹ per unit throughput)
+common
+b Slow per-channel offset (membrane-specific condition)
+i
+βw Regression prediction of β from SCADA drivers (Eq. 5)
+pred common
+g (·) Regression mapping process signals to βw
+θ pred
+ρ Common within-cycle reversible-fouling rate — online foulant-load proxy (Eq. 6)
+k_MC MC removal efficacy (per unit NaOCl dose)
+u ,i MC dose / contact intensity, channel i
+MC
+λ, λ Mean-reversion / decay rates of β and b
+b common i
+R* Stable-operating-zone boundary (MC trigger threshold)
+stable
+τ* Forecast time-to-threshold for channel i (Eq. 7)
+i
+H MC planning horizon
+w, w Process noise terms
+i
+SWHSTW MBR — Fouling Forecasting & MC Scheduling Proposal · page 12

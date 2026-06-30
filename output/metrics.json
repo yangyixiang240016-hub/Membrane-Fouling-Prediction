@@ -1,0 +1,673 @@
+{
+  "selected_units": [
+    "A01",
+    "G03"
+  ],
+  "unit_summary": [
+    {
+      "unit": "A01",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9334362399193549,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_A01.csv"
+    },
+    {
+      "unit": "A02",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9264637936827957,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_A02.csv"
+    },
+    {
+      "unit": "A03",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8821089549731183,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_A03.csv"
+    },
+    {
+      "unit": "B01",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9247206821236559,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_B01.csv"
+    },
+    {
+      "unit": "B02",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.852476058467742,
+      "cip_count": 2,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_B02.csv"
+    },
+    {
+      "unit": "B03",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8345199092741935,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_B03.csv"
+    },
+    {
+      "unit": "C01",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9107757896505376,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_C01.csv"
+    },
+    {
+      "unit": "C02",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9221060147849462,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_C02.csv"
+    },
+    {
+      "unit": "C03",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8881153393817204,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_C03.csv"
+    },
+    {
+      "unit": "D01",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9247206821236559,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_D01.csv"
+    },
+    {
+      "unit": "D02",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9308215725806451,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_D02.csv"
+    },
+    {
+      "unit": "D03",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8820459509408602,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_D03.csv"
+    },
+    {
+      "unit": "E01",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8942162298387096,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_E01.csv"
+    },
+    {
+      "unit": "E02",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9099042338709677,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_E02.csv"
+    },
+    {
+      "unit": "E03",
+      "rows": 744,
+      "columns": 128,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8645833333333334,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_E03.csv"
+    },
+    {
+      "unit": "F01",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9590111203014429,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_F01.csv"
+    },
+    {
+      "unit": "F02",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9633765278926569,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_F02.csv"
+    },
+    {
+      "unit": "F03",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9633765278926569,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_F03.csv"
+    },
+    {
+      "unit": "G01",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9668688539656282,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_G01.csv"
+    },
+    {
+      "unit": "G02",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.8882915173237754,
+      "cip_count": 4,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_G02.csv"
+    },
+    {
+      "unit": "G03",
+      "rows": 744,
+      "columns": 117,
+      "start_date": "2019-01-01",
+      "end_date": "2021-01-13",
+      "completeness": 0.9497059093833288,
+      "cip_count": 3,
+      "path": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\dataverse_files\\CSV files\\orange_county_ro_G03.csv"
+    }
+  ],
+  "units": {
+    "A01": {
+      "minimal_dataset": "data\\minimal_dataset_A01.csv",
+      "date_range": [
+        "2019-01-01",
+        "2021-01-13"
+      ],
+      "rows": 744,
+      "quality": {
+        "missing_rate": {
+          "date": 0.0,
+          "s3sf": 0.033602150537634407,
+          "stage_1_sf": 0.033602150537634407,
+          "stage_2_sf": 0.033602150537634407,
+          "stage_3_net_driving_press": 0.033602150537634407,
+          "stage_3_flux": 0.033602150537634407,
+          "stage_3_ndelta_p": 0.033602150537634407,
+          "stage_3_npc": 0.033602150537634407,
+          "pf": 0.033602150537634407,
+          "ff": 0.033602150537634407,
+          "conc_flow": 0.033602150537634407,
+          "temp_c": 0.033602150537634407,
+          "tcf": 0.021505376344086023,
+          "perm_ec": 0.033602150537634407,
+          "conc_ec": 0.033602150537634407,
+          "ph": 0.021505376344086023,
+          "turb": 0.021505376344086023,
+          "rof_toc_avg": 0.021505376344086023,
+          "rop_toc_avg": 0.021505376344086023,
+          "ec": 0.021505376344086023,
+          "percent_toc_removal": 0.021505376344086023,
+          "percent_ec_removal": 0.021505376344086023,
+          "cip": 0.0,
+          "dss": 0.0,
+          "days_since_replacement": 0.0
+        },
+        "outlier_counts_3sigma": {
+          "s3sf": 0,
+          "stage_1_sf": 5,
+          "stage_2_sf": 10,
+          "stage_3_net_driving_press": 2,
+          "stage_3_flux": 5,
+          "stage_3_ndelta_p": 17,
+          "stage_3_npc": 9,
+          "pf": 9,
+          "ff": 9,
+          "conc_flow": 11,
+          "temp_c": 0,
+          "tcf": 0,
+          "perm_ec": 4,
+          "conc_ec": 12,
+          "ph": 19,
+          "turb": 1,
+          "rof_toc_avg": 11,
+          "rop_toc_avg": 1,
+          "ec": 1,
+          "percent_toc_removal": 1,
+          "percent_ec_removal": 0,
+          "cip": 3,
+          "dss": 0,
+          "days_since_replacement": 0
+        },
+        "cip_count": 3,
+        "cip_dates": [
+          "2019-11-20",
+          "2020-06-10",
+          "2020-09-25"
+        ],
+        "cip_intervals_days": [
+          203,
+          107
+        ]
+      },
+      "mechanistic": {
+        "params": {
+          "R_m": 9.438544784877475,
+          "beta": 0.23893894319817996,
+          "k_cip": 0.3951802538581545,
+          "weights": [
+            0.5581738388503218,
+            0.0,
+            0.16249394864658676,
+            0.2793322125030915
+          ]
+        },
+        "train_metrics": {
+          "rmse": 0.008419197699667693,
+          "mae": 0.006720763997316681,
+          "r2": 0.6762854643658507
+        },
+        "validation_metrics": {
+          "rmse": 0.022766360844340187,
+          "mae": 0.01953902036450918,
+          "r2": -0.388998044597779
+        },
+        "optimizer_success": true,
+        "optimizer_message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+        "physical_checks": {
+          "beta_positive": true,
+          "k_cip_positive": true,
+          "R_m": 9.438544784877475,
+          "post_cip_R_rel_median": 11.083008655593765,
+          "R_m_close_to_post_cip": true,
+          "daily_growth": 0.018850787908147922,
+          "daily_growth_le_5pct_Rm": true,
+          "weights": [
+            0.5581738388503218,
+            0.0,
+            0.16249394864658676,
+            0.2793322125030915
+          ]
+        }
+      },
+      "ekf": {
+        "q": 0.9441451740865475,
+        "r_obs": 4.891316900270151e-06,
+        "validation_metrics": {
+          "rmse": 0.006098263747562676,
+          "mae": 0.002198890447183632,
+          "r2": 0.9003386395801434
+        },
+        "rmse_improvement_vs_mechanistic": 0.7321370864119141,
+        "innovation_2sigma_coverage": 0.9017857142857143,
+        "rf_drop_after_cip": true
+      },
+      "ml": {
+        "passed_gate": false,
+        "reason": "残差解释力 0.000 < 0.20；RMSE 改善 0.2% < 5%",
+        "residual_r2": 3.965379311354766e-06,
+        "ekf_rmse": 0.006098263747562676,
+        "hybrid_rmse": 0.006098263747562676,
+        "rmse_improvement_vs_ekf": 0.0,
+        "feature_importance": [
+          {
+            "feature": "pH_deviation_norm",
+            "coefficient": 0.00048531938450660587
+          },
+          {
+            "feature": "membrane_age_norm",
+            "coefficient": 0.00046044184681042144
+          },
+          {
+            "feature": "dss_norm",
+            "coefficient": 0.00013717330948716033
+          },
+          {
+            "feature": "EC_norm",
+            "coefficient": 7.951016619856673e-05
+          },
+          {
+            "feature": "TOC_load_norm",
+            "coefficient": 7.025686312351123e-25
+          },
+          {
+            "feature": "turbidity_norm",
+            "coefficient": 8.429023463973097e-34
+          },
+          {
+            "feature": "deltaSF_7d_norm",
+            "coefficient": 5.49250410952671e-37
+          }
+        ]
+      },
+      "hybrid": {
+        "validation_metrics": {
+          "rmse": 0.006098263747562676,
+          "mae": 0.002198890447183632,
+          "r2": 0.9003386395801434
+        },
+        "durbin_watson": {
+          "mechanistic_dw": 0.05963120387622022,
+          "ekf_dw": 1.7531045565639336,
+          "hybrid_dw": 1.7531045565639336
+        }
+      },
+      "prediction": {
+        "warning_threshold": 0.06950380817526111,
+        "critical_threshold": 0.05957469272165238,
+        "ttt_summary": {
+          "warning_median_days": 1.0,
+          "warning_p10_days": 1.0,
+          "critical_median_days": 1.0,
+          "critical_p10_days": 1.0
+        },
+        "warning_level": "red",
+        "retrospective": {
+          "events": [
+            {
+              "cip_date": "2019-11-20",
+              "forecast_start": "2019-10-21",
+              "warning_level": "red",
+              "warning_median_days": 1.0,
+              "lead_time_days": 29.0,
+              "hit": true
+            },
+            {
+              "cip_date": "2020-06-10",
+              "forecast_start": "2020-05-11",
+              "warning_level": "red",
+              "warning_median_days": 1.0,
+              "lead_time_days": 29.0,
+              "hit": true
+            },
+            {
+              "cip_date": "2020-09-25",
+              "forecast_start": "2020-08-26",
+              "warning_level": "red",
+              "warning_median_days": 5.0,
+              "lead_time_days": 25.0,
+              "hit": true
+            }
+          ],
+          "hit_rate": 1.0,
+          "false_alarm_rate": 1.0,
+          "median_lead_time_days": 29.0
+        }
+      },
+      "plots": {
+        "stage0": "output\\figures\\A01_00_s3sf_ndp_cip.png",
+        "mechanistic": "output\\figures\\A01_mechanistic_prediction.png",
+        "rf": "output\\figures\\A01_rf_state.png",
+        "ekf": "output\\figures\\A01_ekf_prediction.png",
+        "innovation": "output\\figures\\A01_ekf_innovation.png",
+        "forecast": "output\\figures\\A01_forecast_30d.png"
+      }
+    },
+    "G03": {
+      "minimal_dataset": "data\\minimal_dataset_G03.csv",
+      "date_range": [
+        "2019-01-01",
+        "2021-01-13"
+      ],
+      "rows": 744,
+      "quality": {
+        "missing_rate": {
+          "date": 0.0,
+          "s3sf": 0.04435483870967742,
+          "stage_1_sf": 0.04435483870967742,
+          "stage_2_sf": 0.04435483870967742,
+          "stage_3_net_driving_press": 0.04435483870967742,
+          "stage_3_flux": 0.04435483870967742,
+          "stage_3_ndelta_p": 0.04435483870967742,
+          "stage_3_npc": 0.04435483870967742,
+          "pf": 0.04435483870967742,
+          "ff": 0.04435483870967742,
+          "conc_flow": 0.04435483870967742,
+          "temp_c": 0.04435483870967742,
+          "tcf": 0.021505376344086023,
+          "perm_ec": 0.04435483870967742,
+          "conc_ec": 0.04435483870967742,
+          "ph": 0.021505376344086023,
+          "turb": 0.021505376344086023,
+          "rof_toc_avg": 0.021505376344086023,
+          "rop_toc_avg": 0.021505376344086023,
+          "ec": 0.021505376344086023,
+          "percent_toc_removal": 0.021505376344086023,
+          "percent_ec_removal": 0.021505376344086023,
+          "cip": 0.0,
+          "dss": 0.0,
+          "days_since_replacement": 0.0
+        },
+        "outlier_counts_3sigma": {
+          "s3sf": 0,
+          "stage_1_sf": 6,
+          "stage_2_sf": 1,
+          "stage_3_net_driving_press": 0,
+          "stage_3_flux": 0,
+          "stage_3_ndelta_p": 0,
+          "stage_3_npc": 9,
+          "pf": 23,
+          "ff": 23,
+          "conc_flow": 21,
+          "temp_c": 0,
+          "tcf": 0,
+          "perm_ec": 6,
+          "conc_ec": 1,
+          "ph": 19,
+          "turb": 1,
+          "rof_toc_avg": 11,
+          "rop_toc_avg": 1,
+          "ec": 1,
+          "percent_toc_removal": 1,
+          "percent_ec_removal": 0,
+          "cip": 3,
+          "dss": 0,
+          "days_since_replacement": 0
+        },
+        "cip_count": 3,
+        "cip_dates": [
+          "2019-06-02",
+          "2020-02-27",
+          "2020-09-22"
+        ],
+        "cip_intervals_days": [
+          270,
+          208
+        ]
+      },
+      "mechanistic": {
+        "params": {
+          "R_m": 7.391940504337941,
+          "beta": 1.011039360804149,
+          "k_cip": 0.961511060207496,
+          "weights": [
+            0.0,
+            0.0,
+            0.5297225400060175,
+            0.4702774599939825
+          ]
+        },
+        "train_metrics": {
+          "rmse": 0.013255223909111088,
+          "mae": 0.009408291960562285,
+          "r2": 0.7057037000903159
+        },
+        "validation_metrics": {
+          "rmse": 0.042491986169989525,
+          "mae": 0.03541208372913577,
+          "r2": -1.7806447541139723
+        },
+        "optimizer_success": true,
+        "optimizer_message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "physical_checks": {
+          "beta_positive": true,
+          "k_cip_positive": true,
+          "R_m": 7.391940504337941,
+          "post_cip_R_rel_median": 7.694260251673334,
+          "R_m_close_to_post_cip": true,
+          "daily_growth": 0.04362537290812692,
+          "daily_growth_le_5pct_Rm": true,
+          "weights": [
+            0.0,
+            0.0,
+            0.5297225400060175,
+            0.4702774599939825
+          ]
+        }
+      },
+      "ekf": {
+        "q": 0.6899418654534043,
+        "r_obs": 8.514586510538395e-06,
+        "validation_metrics": {
+          "rmse": 0.006771672453128965,
+          "mae": 0.0023168467501096237,
+          "r2": 0.9293807124879973
+        },
+        "rmse_improvement_vs_mechanistic": 0.8406364808169042,
+        "innovation_2sigma_coverage": 0.9821428571428571,
+        "rf_drop_after_cip": true
+      },
+      "ml": {
+        "passed_gate": false,
+        "reason": "残差解释力 -0.098 < 0.20；RMSE 改善 -3.8% < 5%",
+        "residual_r2": -0.09819680215608617,
+        "ekf_rmse": 0.006771672453128965,
+        "hybrid_rmse": 0.006771672453128965,
+        "rmse_improvement_vs_ekf": 0.0,
+        "feature_importance": [
+          {
+            "feature": "EC_norm",
+            "coefficient": 0.004961982308649026
+          },
+          {
+            "feature": "dss_norm",
+            "coefficient": 0.0035779934523042798
+          },
+          {
+            "feature": "turbidity_norm",
+            "coefficient": 0.0020829168693900168
+          },
+          {
+            "feature": "TOC_load_norm",
+            "coefficient": 4.176486277354181e-05
+          },
+          {
+            "feature": "membrane_age_norm",
+            "coefficient": 1.5683103034672492e-20
+          },
+          {
+            "feature": "pH_deviation_norm",
+            "coefficient": 2.0504451993809933e-25
+          },
+          {
+            "feature": "deltaSF_7d_norm",
+            "coefficient": 1.9211433491430896e-37
+          }
+        ]
+      },
+      "hybrid": {
+        "validation_metrics": {
+          "rmse": 0.006771672453128965,
+          "mae": 0.0023168467501096237,
+          "r2": 0.9293807124879973
+        },
+        "durbin_watson": {
+          "mechanistic_dw": 0.040584402176894095,
+          "ekf_dw": 2.2688273731810433,
+          "hybrid_dw": 2.2688273731810433
+        }
+      },
+      "prediction": {
+        "warning_threshold": 0.0867941806908512,
+        "critical_threshold": 0.0743950120207296,
+        "ttt_summary": {
+          "warning_median_days": 1.0,
+          "warning_p10_days": 1.0,
+          "critical_median_days": 1.0,
+          "critical_p10_days": 1.0
+        },
+        "warning_level": "red",
+        "retrospective": {
+          "events": [
+            {
+              "cip_date": "2019-06-02",
+              "forecast_start": "2019-05-03",
+              "warning_level": "red",
+              "warning_median_days": 1.0,
+              "lead_time_days": 29.0,
+              "hit": true
+            },
+            {
+              "cip_date": "2020-02-27",
+              "forecast_start": "2020-01-28",
+              "warning_level": "red",
+              "warning_median_days": 1.0,
+              "lead_time_days": 29.0,
+              "hit": true
+            },
+            {
+              "cip_date": "2020-09-22",
+              "forecast_start": "2020-08-23",
+              "warning_level": "red",
+              "warning_median_days": 1.0,
+              "lead_time_days": 29.0,
+              "hit": true
+            }
+          ],
+          "hit_rate": 1.0,
+          "false_alarm_rate": 1.0,
+          "median_lead_time_days": 29.0
+        }
+      },
+      "plots": {
+        "stage0": "output\\figures\\G03_00_s3sf_ndp_cip.png",
+        "mechanistic": "output\\figures\\G03_mechanistic_prediction.png",
+        "rf": "output\\figures\\G03_rf_state.png",
+        "ekf": "output\\figures\\G03_ekf_prediction.png",
+        "innovation": "output\\figures\\G03_ekf_innovation.png",
+        "forecast": "output\\figures\\G03_forecast_30d.png"
+      }
+    }
+  },
+  "notes": [
+    "prompt 中写到数据结束于 2020-01-13；实际 CSV 结束日期为 2021-01-13。"
+  ]
+}
