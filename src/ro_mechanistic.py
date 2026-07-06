@@ -188,44 +188,74 @@ def flux_lmh_to_m_per_day(flux_lmh: pd.Series) -> pd.Series:
     return pd.to_numeric(flux_lmh, errors="coerce").ffill().bfill() * 24.0 / 1000.0
 
 
+def _initial_layer_state(total_R_f: float, params: MechanisticParams) -> tuple[float, float]:
+    total = max(float(total_R_f), 0.0)
+    rev_fraction = float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
+    R_rev = total * rev_fraction
+    R_irrev = total - R_rev
+    return float(R_rev), float(R_irrev)
+
+
 def simulate_mechanistic(
-    df: pd.DataFrame, params: MechanisticParams, R_f0: float | None = None
+    df: pd.DataFrame,
+    params: MechanisticParams,
+    R_f0: float | None = None,
+    R_rev0: float | None = None,
+    R_irrev0: float | None = None,
 ) -> SimulationResult:
     r_m = max(float(params.R_m), EPS)
-    beta = max(float(params.beta), 0.0)
-    k_cip = max(float(params.k_cip), 0.0)
+    alpha_rev = max(float(params.alpha_rev), 0.0)
+    alpha_irrev = max(float(params.alpha_irrev), 0.0)
+    gamma_rev = max(float(params.gamma_rev), 0.0)
+    k_cip_rev = max(float(params.k_cip_rev), 0.0)
+    k_cip_irrev = max(float(params.k_cip_irrev), 0.0)
+
     c_foulant = compute_c_foulant(df, params.weights)
+    i_cip = cip_effect(df.get("cip", pd.Series(0.0, index=df.index)))
     pressure_modifier = compute_pressure_modifier(df, params.pressure_weight)
     age_modifier = compute_age_modifier(df, params.age_weight)
-    i_cip = cip_effect(df.get("cip", pd.Series(0.0, index=df.index)))
     flux = flux_lmh_to_m_per_day(df["stage_3_flux"]).reindex(df.index)
     tcf = pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().to_numpy(dtype=float)
 
-    if R_f0 is None:
-        first_sf = float(pd.to_numeric(df["s3sf"], errors="coerce").ffill().bfill().iloc[0])
-        first_tcf = float(pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().iloc[0])
-        R_f = max(1.0 / max(first_sf * first_tcf, EPS) - r_m, 0.0)
+    if R_rev0 is not None or R_irrev0 is not None:
+        R_rev = max(float(R_rev0 or 0.0), 0.0)
+        R_irrev = max(float(R_irrev0 or 0.0), 0.0)
     else:
-        R_f = max(float(R_f0), 0.0)
+        if R_f0 is None:
+            first_sf = float(pd.to_numeric(df["s3sf"], errors="coerce").ffill().bfill().iloc[0])
+            first_tcf = float(pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().iloc[0])
+            R_f0 = max(1.0 / max(first_sf * first_tcf, EPS) - r_m, 0.0)
+        R_rev, R_irrev = _initial_layer_state(float(R_f0), params)
 
     predicted = np.zeros(len(df), dtype=float)
-    resistance = np.zeros(len(df), dtype=float)
+    r_total_values = np.zeros(len(df), dtype=float)
+    r_rev_values = np.zeros(len(df), dtype=float)
+    r_irrev_values = np.zeros(len(df), dtype=float)
     c_values = c_foulant.to_numpy(dtype=float)
     cip_values = i_cip.to_numpy(dtype=float)
     flux_values = flux.to_numpy(dtype=float)
+    pressure_values = pressure_modifier.to_numpy(dtype=float)
+    age_values = age_modifier.to_numpy(dtype=float)
 
     for i in range(len(df)):
-        resistance[i] = R_f
-        predicted[i] = 1.0 / (max(r_m + R_f, EPS) * max(tcf[i], EPS))
-        dR_f = beta * flux_values[i] * c_values[i] - k_cip * cip_values[i] * R_f
-        R_f = max(R_f + dR_f, 0.0)
+        R_total = R_rev + R_irrev
+        r_total_values[i] = R_total
+        r_rev_values[i] = R_rev
+        r_irrev_values[i] = R_irrev
+        predicted[i] = 1.0 / (max(r_m + R_total, EPS) * max(tcf[i], EPS))
 
-    r_f_series = pd.Series(resistance, index=df.index, name="R_f_mech")
+        rev_growth = alpha_rev * flux_values[i] * c_values[i] * pressure_values[i]
+        irrev_growth = alpha_irrev * flux_values[i] * c_values[i] * age_values[i]
+        rev_loss = gamma_rev * R_rev + k_cip_rev * cip_values[i] * R_rev
+        irrev_loss = k_cip_irrev * cip_values[i] * R_irrev
+        R_rev = max(R_rev + rev_growth - rev_loss, 0.0)
+        R_irrev = max(R_irrev + irrev_growth - irrev_loss, 0.0)
+
     return SimulationResult(
         predicted_s3sf=pd.Series(predicted, index=df.index, name="s3sf_mech_pred"),
-        R_f=r_f_series,
-        R_rev=r_f_series.rename("R_rev_mech"),
-        R_irrev=pd.Series(np.zeros(len(df), dtype=float), index=df.index, name="R_irrev_mech"),
+        R_f=pd.Series(r_total_values, index=df.index, name="R_f_mech"),
+        R_rev=pd.Series(r_rev_values, index=df.index, name="R_rev_mech"),
+        R_irrev=pd.Series(r_irrev_values, index=df.index, name="R_irrev_mech"),
         C_foulant=c_foulant,
         I_cip=i_cip,
         pressure_modifier=pressure_modifier,
