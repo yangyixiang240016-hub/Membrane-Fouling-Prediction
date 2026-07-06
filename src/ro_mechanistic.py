@@ -195,6 +195,8 @@ def simulate_mechanistic(
     beta = max(float(params.beta), 0.0)
     k_cip = max(float(params.k_cip), 0.0)
     c_foulant = compute_c_foulant(df, params.weights)
+    pressure_modifier = compute_pressure_modifier(df, params.pressure_weight)
+    age_modifier = compute_age_modifier(df, params.age_weight)
     i_cip = cip_effect(df.get("cip", pd.Series(0.0, index=df.index)))
     flux = flux_lmh_to_m_per_day(df["stage_3_flux"]).reindex(df.index)
     tcf = pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill().to_numpy(dtype=float)
@@ -218,11 +220,16 @@ def simulate_mechanistic(
         dR_f = beta * flux_values[i] * c_values[i] - k_cip * cip_values[i] * R_f
         R_f = max(R_f + dR_f, 0.0)
 
+    r_f_series = pd.Series(resistance, index=df.index, name="R_f_mech")
     return SimulationResult(
         predicted_s3sf=pd.Series(predicted, index=df.index, name="s3sf_mech_pred"),
-        R_f=pd.Series(resistance, index=df.index, name="R_f_mech"),
+        R_f=r_f_series,
+        R_rev=r_f_series.rename("R_rev_mech"),
+        R_irrev=pd.Series(np.zeros(len(df), dtype=float), index=df.index, name="R_irrev_mech"),
         C_foulant=c_foulant,
         I_cip=i_cip,
+        pressure_modifier=pressure_modifier,
+        age_modifier=age_modifier,
     )
 
 
@@ -256,8 +263,11 @@ def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> Cali
     def objective(x: np.ndarray) -> float:
         params = MechanisticParams(
             R_m=float(x[0]),
-            beta=float(x[1]),
-            k_cip=float(x[2]),
+            alpha_rev=float(x[1]),
+            alpha_irrev=0.0,
+            gamma_rev=0.0,
+            k_cip_rev=float(x[2]),
+            k_cip_irrev=0.0,
             weights=normalized_weights(x[3:7]),
         )
         sim = simulate_mechanistic(train, params)
@@ -268,8 +278,11 @@ def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> Cali
     best = opt.x if opt.success or np.isfinite(opt.fun) else x0
     params = MechanisticParams(
         R_m=float(best[0]),
-        beta=float(best[1]),
-        k_cip=float(best[2]),
+        alpha_rev=float(best[1]),
+        alpha_irrev=0.0,
+        gamma_rev=0.0,
+        k_cip_rev=float(best[2]),
+        k_cip_irrev=0.0,
         weights=normalized_weights(best[3:7]),
     )
     simulation = simulate_mechanistic(df, params)
