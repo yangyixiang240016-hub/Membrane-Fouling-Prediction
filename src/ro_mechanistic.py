@@ -16,17 +16,35 @@ FOULANT_COLUMNS = ("rof_toc_avg", "ec", "turb", "ph")
 @dataclass(frozen=True)
 class MechanisticParams:
     R_m: float
-    beta: float
-    k_cip: float
+    alpha_rev: float
+    alpha_irrev: float
+    gamma_rev: float
+    k_cip_rev: float
+    k_cip_irrev: float
     weights: tuple[float, float, float, float]
+    pressure_weight: tuple[float, float] = (0.5, 0.5)
+    age_weight: tuple[float, float] = (0.5, 0.5)
+    initial_rev_fraction: float = 0.7
+
+    @property
+    def beta(self) -> float:
+        return float(max(self.alpha_rev, 0.0) + max(self.alpha_irrev, 0.0))
+
+    @property
+    def k_cip(self) -> float:
+        return float(max(self.k_cip_rev, 0.0))
 
 
 @dataclass
 class SimulationResult:
     predicted_s3sf: pd.Series
     R_f: pd.Series
+    R_rev: pd.Series
+    R_irrev: pd.Series
     C_foulant: pd.Series
     I_cip: pd.Series
+    pressure_modifier: pd.Series
+    age_modifier: pd.Series
 
 
 @dataclass
@@ -64,6 +82,42 @@ def normalized_weights(weights: Sequence[float] | None = None) -> tuple[float, f
     else:
         arr = arr / total
     return tuple(float(x) for x in arr)
+
+
+def normalized_pair_weights(weights: Sequence[float] | None = None) -> tuple[float, float]:
+    if weights is None:
+        return (0.5, 0.5)
+    arr = np.asarray(weights, dtype=float)
+    if arr.size != 2:
+        raise ValueError("二元修正项需要 2 个权重")
+    arr = np.clip(arr, 0.0, None)
+    total = arr.sum()
+    if total <= EPS:
+        arr = np.repeat(0.5, 2)
+    else:
+        arr = arr / total
+    return (float(arr[0]), float(arr[1]))
+
+
+def _bounded_modifier(first: pd.Series, second: pd.Series, weights: Sequence[float] | None) -> pd.Series:
+    w = normalized_pair_weights(weights)
+    components = pd.DataFrame(index=first.index)
+    components["first"] = normalize01(pd.to_numeric(first, errors="coerce"))
+    components["second"] = normalize01(pd.to_numeric(second, errors="coerce"))
+    values = 0.5 + components.to_numpy(dtype=float) @ np.asarray(w, dtype=float)
+    return pd.Series(values, index=first.index, dtype=float).clip(0.5, 1.5)
+
+
+def compute_pressure_modifier(df: pd.DataFrame, weights: Sequence[float] | None = None) -> pd.Series:
+    """运行压力修正项：NDP 和三段归一化压差组合后裁剪到 0.5-1.5。"""
+    modifier = _bounded_modifier(df["stage_3_net_driving_press"], df["stage_3_ndelta_p"], weights)
+    return modifier.rename("pressure_modifier")
+
+
+def compute_age_modifier(df: pd.DataFrame, weights: Sequence[float] | None = None) -> pd.Series:
+    """污染周期修正项：DSS 和膜龄组合后裁剪到 0.5-1.5。"""
+    modifier = _bounded_modifier(df["dss"], df["days_since_replacement"], weights)
+    return modifier.rename("age_modifier")
 
 
 def compute_c_foulant(df: pd.DataFrame, weights: Sequence[float] | None = None) -> pd.Series:
