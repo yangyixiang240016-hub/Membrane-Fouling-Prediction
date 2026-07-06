@@ -268,6 +268,50 @@ def train_validation_split(df: pd.DataFrame, train_fraction: float = 0.7) -> tup
     return df.iloc[:split].copy(), df.iloc[split:].copy()
 
 
+def _params_from_vector(x: np.ndarray) -> MechanisticParams:
+    alpha_rev = max(float(x[1]), 0.0)
+    alpha_irrev = alpha_rev * float(np.clip(x[2], 0.0, 1.0))
+    k_cip_rev = max(float(x[4]), 0.0)
+    k_cip_irrev = k_cip_rev * float(np.clip(x[5], 0.0, 1.0))
+    return MechanisticParams(
+        R_m=float(x[0]),
+        alpha_rev=alpha_rev,
+        alpha_irrev=alpha_irrev,
+        gamma_rev=float(np.clip(x[3], 0.0, 1.0)),
+        k_cip_rev=k_cip_rev,
+        k_cip_irrev=k_cip_irrev,
+        weights=normalized_weights(x[6:10]),
+        pressure_weight=normalized_pair_weights(x[10:12]),
+        age_weight=normalized_pair_weights(x[12:14]),
+        initial_rev_fraction=float(np.clip(x[14], 0.0, 1.0)),
+    )
+
+
+def _training_multistep_loss(
+    y_true: pd.Series,
+    y_pred: pd.Series,
+    cip: pd.Series,
+    horizons: Sequence[int] = (14, 30),
+    origin_step: int = 7,
+) -> float:
+    losses: list[float] = []
+    y = pd.to_numeric(y_true, errors="coerce")
+    pred = pd.to_numeric(y_pred, errors="coerce")
+    cip_values = pd.to_numeric(cip, errors="coerce").fillna(0).to_numpy(dtype=float)
+    max_horizon = max(horizons)
+    if len(y) <= max_horizon + 1:
+        return 0.0
+    for horizon in horizons:
+        for origin in range(0, len(y) - horizon, max(1, int(origin_step))):
+            if np.any(cip_values[origin + 1 : origin + horizon + 1] > 0):
+                continue
+            actual = float(y.iloc[origin + horizon])
+            forecast = float(pred.iloc[origin + horizon])
+            if np.isfinite(actual) and np.isfinite(forecast):
+                losses.append((actual - forecast) ** 2)
+    return float(np.mean(losses)) if losses else 0.0
+
+
 def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> CalibrationResult:
     train, validation = train_validation_split(df, train_fraction)
     r_m_init = estimate_clean_resistance(train, method="post_cip")
@@ -277,11 +321,38 @@ def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> Cali
     denom = max(float((j_init * c_init).mean()), EPS)
     beta_init = max(0.001 * r_m_init / denom, 1e-6)
 
-    x0 = np.array([r_m_init, beta_init, 0.5, 0.25, 0.25, 0.25, 0.25], dtype=float)
+    x0 = np.array(
+        [
+            r_m_init,
+            beta_init,
+            0.35,
+            0.03,
+            0.8,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.5,
+            0.5,
+            0.5,
+            0.5,
+            0.7,
+        ],
+        dtype=float,
+    )
     bounds = [
         (max(r_m_init * 0.1, EPS), max(r_m_init * 10.0, r_m_init + EPS)),
         (0.0, max(r_m_init * 50.0, 1.0)),
+        (0.0, 1.0),
+        (0.0, 1.0),
         (0.0, 5.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
         (0.0, 1.0),
         (0.0, 1.0),
         (0.0, 1.0),
@@ -289,32 +360,32 @@ def calibrate_mechanistic(df: pd.DataFrame, train_fraction: float = 0.7) -> Cali
     ]
 
     y_train = pd.to_numeric(train["s3sf"], errors="coerce").ffill().bfill()
+    cip_train = pd.to_numeric(train.get("cip", 0), errors="coerce").fillna(0)
 
     def objective(x: np.ndarray) -> float:
-        params = MechanisticParams(
-            R_m=float(x[0]),
-            alpha_rev=float(x[1]),
-            alpha_irrev=0.0,
-            gamma_rev=0.0,
-            k_cip_rev=float(x[2]),
-            k_cip_irrev=0.0,
-            weights=normalized_weights(x[3:7]),
-        )
+        params = _params_from_vector(x)
         sim = simulate_mechanistic(train, params)
         residual = y_train - sim.predicted_s3sf
-        return float(np.mean(np.square(residual)))
+        one_step = float(np.mean(np.square(residual)))
+        long_step = _training_multistep_loss(
+            y_train,
+            sim.predicted_s3sf,
+            cip_train,
+            horizons=(14, 30),
+            origin_step=7,
+        )
+        regularization = 1e-4 * (
+            params.gamma_rev**2
+            + params.alpha_rev**2
+            + params.alpha_irrev**2
+            + params.k_cip_rev**2
+            + params.k_cip_irrev**2
+        )
+        return float(one_step + 0.5 * long_step + regularization)
 
     opt = minimize(objective, x0=x0, bounds=bounds, method="L-BFGS-B", options={"maxiter": 500})
     best = opt.x if opt.success or np.isfinite(opt.fun) else x0
-    params = MechanisticParams(
-        R_m=float(best[0]),
-        alpha_rev=float(best[1]),
-        alpha_irrev=0.0,
-        gamma_rev=0.0,
-        k_cip_rev=float(best[2]),
-        k_cip_irrev=0.0,
-        weights=normalized_weights(best[3:7]),
-    )
+    params = _params_from_vector(best)
     simulation = simulate_mechanistic(df, params)
     train_metrics = regression_metrics(train["s3sf"], simulation.predicted_s3sf.loc[train.index])
     validation_metrics = regression_metrics(validation["s3sf"], simulation.predicted_s3sf.loc[validation.index])
@@ -353,12 +424,21 @@ def physical_reasonableness(
     max_allowed = 0.05 * params.R_m
     post_cip_r_m = estimate_clean_resistance(df, method="post_cip")
     return {
-        "beta_positive": params.beta > 0,
-        "k_cip_positive": params.k_cip > 0,
+        "alpha_rev_positive": params.alpha_rev > 0,
+        "alpha_irrev_positive": params.alpha_irrev >= 0,
+        "gamma_rev_nonnegative": params.gamma_rev >= 0,
+        "k_cip_rev_positive": params.k_cip_rev > 0,
+        "k_cip_irrev_nonnegative": params.k_cip_irrev >= 0,
+        "cip_rev_ge_irrev": params.k_cip_rev >= params.k_cip_irrev,
+        "irrev_growth_le_rev": params.alpha_irrev <= params.alpha_rev,
         "R_m": params.R_m,
         "post_cip_R_rel_median": post_cip_r_m,
         "R_m_close_to_post_cip": bool(abs(params.R_m - post_cip_r_m) <= max(0.2 * post_cip_r_m, EPS)),
         "daily_growth": daily_growth,
         "daily_growth_le_5pct_Rm": bool(daily_growth <= max_allowed),
         "weights": params.weights,
+        "pressure_weight": params.pressure_weight,
+        "age_weight": params.age_weight,
+        "initial_rev_fraction": params.initial_rev_fraction,
+        "non_cip_recovery_rate": float((simulation.R_f.diff().dropna() < 0).mean()),
     }
