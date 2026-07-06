@@ -35,6 +35,43 @@ def _minimal_frame():
     )
 
 
+def _long_frame(periods=20):
+    repeats = int(np.ceil(periods / len(_minimal_frame())))
+    df = pd.concat([_minimal_frame()] * repeats, ignore_index=True).iloc[:periods].copy()
+    df["date"] = pd.date_range("2020-01-01", periods=periods, freq="D")
+    df["s3sf"] = np.linspace(2.0, 1.2, periods)
+    df["stage_3_net_driving_press"] = np.linspace(100.0, 120.0, periods)
+    df["stage_3_flux"] = np.linspace(200.0, 160.0, periods)
+    df["stage_3_ndelta_p"] = np.linspace(1.0, 1.2, periods)
+    df["days_since_replacement"] = np.arange(100, 100 + periods)
+    return df
+
+
+def _mechanistic_params(
+    R_m=7.0,
+    alpha_rev=0.07,
+    alpha_irrev=0.03,
+    gamma_rev=0.05,
+    k_cip_rev=0.5,
+    k_cip_irrev=0.15,
+    initial_rev_fraction=0.7,
+):
+    from src.ro_mechanistic import MechanisticParams
+
+    return MechanisticParams(
+        R_m=R_m,
+        alpha_rev=alpha_rev,
+        alpha_irrev=alpha_irrev,
+        gamma_rev=gamma_rev,
+        k_cip_rev=k_cip_rev,
+        k_cip_irrev=k_cip_irrev,
+        weights=(0.25, 0.25, 0.25, 0.25),
+        pressure_weight=(0.5, 0.5),
+        age_weight=(0.5, 0.5),
+        initial_rev_fraction=initial_rev_fraction,
+    )
+
+
 def test_standardize_columns_maps_fg_names_and_preserves_ndp():
     from src.data_utils import build_minimal_dataset, clean_unit_dataframe, standardize_columns
 
@@ -77,11 +114,76 @@ def test_foulant_index_and_resistance_follow_ro_formulas():
     np.testing.assert_allclose(resistance["R_f"], expected_r_rel - expected_r_rel.min())
 
 
-def test_mechanistic_simulation_uses_cip_to_reduce_resistance():
-    from src.ro_mechanistic import MechanisticParams, simulate_mechanistic
+def test_pressure_and_age_modifiers_are_bounded():
+    from src.ro_mechanistic import compute_age_modifier, compute_pressure_modifier
+
+    df = _long_frame(periods=20).set_index("date")
+    pressure = compute_pressure_modifier(df, weights=(0.8, 0.2))
+    age = compute_age_modifier(df, weights=(0.4, 0.6))
+
+    assert len(pressure) == len(df)
+    assert len(age) == len(df)
+    assert np.isfinite(pressure).all()
+    assert np.isfinite(age).all()
+    assert pressure.between(0.5, 1.5).all()
+    assert age.between(0.5, 1.5).all()
+
+
+def test_two_layer_mechanistic_allows_reversible_recovery_without_cip():
+    from src.ro_mechanistic import simulate_mechanistic
 
     df = _minimal_frame().set_index("date")
-    params = MechanisticParams(R_m=0.4, beta=0.2, k_cip=2.0, weights=(0.25, 0.25, 0.25, 0.25))
+    df["cip"] = 0
+    params = _mechanistic_params(
+        R_m=0.4,
+        alpha_rev=0.0,
+        alpha_irrev=0.0,
+        gamma_rev=0.4,
+        k_cip_rev=0.0,
+        k_cip_irrev=0.0,
+        initial_rev_fraction=1.0,
+    )
+
+    result = simulate_mechanistic(df, params, R_f0=1.0)
+
+    assert len(result.predicted_s3sf) == len(df)
+    assert np.isfinite(result.predicted_s3sf).all()
+    assert (result.R_rev >= 0).all()
+    assert (result.R_irrev >= 0).all()
+    assert result.R_rev.iloc[1] < result.R_rev.iloc[0]
+    assert result.R_f.iloc[1] < result.R_f.iloc[0]
+
+
+def test_two_layer_cip_removes_reversible_layer_more_strongly():
+    from src.ro_mechanistic import simulate_mechanistic
+
+    df = _minimal_frame().set_index("date")
+    df["cip"] = [0, 0, 1, 0, 0]
+    params = _mechanistic_params(
+        R_m=0.4,
+        alpha_rev=0.0,
+        alpha_irrev=0.0,
+        gamma_rev=0.0,
+        k_cip_rev=1.0,
+        k_cip_irrev=0.2,
+        initial_rev_fraction=0.5,
+    )
+
+    result = simulate_mechanistic(df, params, R_f0=2.0)
+    rev_drop = result.R_rev.iloc[2] - result.R_rev.iloc[3]
+    irrev_drop = result.R_irrev.iloc[2] - result.R_irrev.iloc[3]
+
+    assert rev_drop > 0
+    assert irrev_drop > 0
+    assert rev_drop > irrev_drop
+    np.testing.assert_allclose(result.R_f, result.R_rev + result.R_irrev)
+
+
+def test_mechanistic_simulation_uses_cip_to_reduce_resistance():
+    from src.ro_mechanistic import simulate_mechanistic
+
+    df = _minimal_frame().set_index("date")
+    params = _mechanistic_params(R_m=0.4, alpha_rev=0.14, alpha_irrev=0.06, k_cip_rev=2.0)
 
     result = simulate_mechanistic(df, params)
     assert len(result.predicted_s3sf) == len(df)
@@ -91,10 +193,9 @@ def test_mechanistic_simulation_uses_cip_to_reduce_resistance():
 
 def test_ekf_returns_finite_predictions_and_positive_covariance():
     from src.ekf import run_ekf
-    from src.ro_mechanistic import MechanisticParams
 
     df = _minimal_frame().set_index("date")
-    params = MechanisticParams(R_m=0.4, beta=0.05, k_cip=0.5, weights=(0.25, 0.25, 0.25, 0.25))
+    params = _mechanistic_params(R_m=0.4, alpha_rev=0.14, alpha_irrev=0.06, k_cip_rev=2.0)
 
     result = run_ekf(df, params, q=1e-4, r_obs=1e-3)
     assert len(result.predicted_s3sf) == len(df)
