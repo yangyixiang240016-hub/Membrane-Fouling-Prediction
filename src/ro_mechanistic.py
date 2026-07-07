@@ -430,9 +430,11 @@ def physical_reasonableness(
     max_allowed = 0.05 * params.R_m
     post_cip_r_m = estimate_clean_resistance(df, method="post_cip")
     rf_delta = simulation.R_f.diff()
-    non_cip_mask = simulation.I_cip.reindex(rf_delta.index).fillna(0).le(0)
-    non_cip_recovery = rf_delta[non_cip_mask].dropna()
-    non_cip_recovery_rate = float((non_cip_recovery < 0).mean()) if len(non_cip_recovery) else 0.0
+    cip_now = simulation.I_cip.reindex(rf_delta.index).fillna(0.0)
+    cip_prev = simulation.I_cip.shift(1).reindex(rf_delta.index).fillna(0.0)
+    non_cip_mask = cip_now.le(0.0) & cip_prev.le(0.0)
+    non_cip_delta = rf_delta[non_cip_mask].dropna()
+    non_cip_recovery_rate = float((non_cip_delta < 0).mean()) if len(non_cip_delta) else 0.0
     return {
         "beta_positive": params.beta > 0,
         "k_cip_positive": params.k_cip > 0,
