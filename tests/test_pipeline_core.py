@@ -400,3 +400,93 @@ def test_ttt_warning_rule_escalates_when_lower_quantile_is_close():
     assert summary["warning_median_days"] == 1.0
     assert summary["warning_p10_days"] < 3.0
     assert classify_warning_level(summary) == "red"
+
+
+def test_report_renders_two_layer_mechanistic_parameters():
+    from src.run_ro_validation import _render_report
+
+    results = {
+        "selected_units": ["A01"],
+        "notes": [],
+        "units": {
+            "A01": {
+                "date_range": ["2020-01-01", "2020-01-10"],
+                "rows": 10,
+                "minimal_dataset": "data/minimal_dataset_A01.csv",
+                "quality": {
+                    "cip_count": 1,
+                    "cip_intervals_days": [],
+                    "missing_rate": {"s3sf": 0.0},
+                    "outlier_counts_3sigma": {"s3sf": 0},
+                },
+                "mechanistic": {
+                    "params": {
+                        "R_m": 1.0,
+                        "alpha_rev": 0.2,
+                        "alpha_irrev": 0.05,
+                        "gamma_rev": 0.1,
+                        "k_cip_rev": 0.8,
+                        "k_cip_irrev": 0.2,
+                        "beta": 0.25,
+                        "k_cip": 0.8,
+                        "weights": [0.25, 0.25, 0.25, 0.25],
+                        "pressure_weight": [0.5, 0.5],
+                        "age_weight": [0.5, 0.5],
+                        "initial_rev_fraction": 0.7,
+                    },
+                    "validation_metrics": {"rmse": 0.1, "mae": 0.08, "r2": 0.5},
+                    "physical_checks": {
+                        "beta_positive": True,
+                        "k_cip_positive": True,
+                        "alpha_rev_positive": True,
+                        "alpha_irrev_positive": True,
+                        "cip_rev_ge_irrev": True,
+                        "daily_growth_le_5pct_Rm": True,
+                    },
+                },
+                "ekf": {
+                    "q": 1e-4,
+                    "r_obs": 1e-3,
+                    "validation_metrics": {"rmse": 0.08, "mae": 0.06, "r2": 0.6},
+                    "rmse_improvement_vs_mechanistic": 0.2,
+                    "innovation_2sigma_coverage": 0.9,
+                    "rf_drop_after_cip": True,
+                },
+                "ml": {
+                    "passed_gate": False,
+                    "reason": "测试",
+                    "residual_r2": 0.0,
+                    "rmse_improvement_vs_ekf": 0.0,
+                    "feature_importance": [],
+                },
+                "hybrid": {
+                    "validation_metrics": {"rmse": 0.08, "mae": 0.06, "r2": 0.6},
+                    "durbin_watson": {
+                        "mechanistic_dw": 1.0,
+                        "ekf_dw": 1.1,
+                        "hybrid_dw": 1.1,
+                    },
+                },
+                "prediction": {
+                    "warning_level": "normal",
+                    "warning_threshold": 1.0,
+                    "critical_threshold": 0.8,
+                    "ttt_summary": {
+                        "warning_median_days": 30.0,
+                        "critical_median_days": 30.0,
+                    },
+                    "retrospective": {
+                        "hit_rate": 0.0,
+                        "false_alarm_rate": 0.0,
+                        "median_lead_time_days": np.nan,
+                    },
+                },
+                "plots": {},
+            }
+        },
+    }
+
+    report = _render_report(results)
+
+    assert "alpha_rev" in report
+    assert "`R_m + R_rev + R_irrev`" in report

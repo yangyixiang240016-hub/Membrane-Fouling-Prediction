@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -25,24 +26,40 @@ from .data_utils import (
 )
 from .ekf import durbin_watson, run_ekf
 from .ml_constrained import build_residual_features, evaluate_ml_gate
-from .prediction import monte_carlo_forecast, retrospective_cip_validation
+from .prediction import compare_multistep_models, monte_carlo_forecast, retrospective_cip_validation
 from .ro_mechanistic import calibrate_mechanistic, regression_metrics
 
 
-def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None = None) -> dict[str, Any]:
+def run_pipeline(
+    root: Path | str | None = None,
+    units: tuple[str, ...] | None = None,
+    all_units: bool = False,
+) -> dict[str, Any]:
     root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
     data_dir = root / "dataverse_files" / "CSV files"
     data_out = root / "data"
     output_dir = root / "output"
     figure_dir = output_dir / "figures"
+    table_dir = output_dir / "tables"
     notebook_dir = root / "notebooks"
-    for path in (data_out, output_dir, figure_dir, notebook_dir):
+    for path in (data_out, output_dir, figure_dir, table_dir, notebook_dir):
         path.mkdir(parents=True, exist_ok=True)
 
     unit_summary = summarize_units(data_dir)
-    selected_units = list(units) if units else representative_units(unit_summary, preferred=("A01", "G03"))
-    if len(selected_units) < 2:
+    if all_units:
+        selected_units = unit_summary["unit"].dropna().astype(str).tolist()
+    elif units:
+        selected_units = list(units)
+    else:
+        selected_units = representative_units(unit_summary, preferred=("A01", "G03"))
+    if not units and not all_units and len(selected_units) < 2:
         raise RuntimeError("未找到满足 CIP 和完整率条件的 A/G 代表单元")
+    if not selected_units:
+        raise RuntimeError("未找到可用 RO 单元")
+    available_units = set(unit_summary["unit"].astype(str))
+    missing_units = [unit for unit in selected_units if unit not in available_units]
+    if missing_units:
+        raise RuntimeError(f"未找到指定 RO 单元: {', '.join(missing_units)}")
 
     save_column_mapping(data_out / "column_mapping.csv")
     unit_summary.to_csv(data_out / "unit_selection_summary.csv", index=False, encoding="utf-8")
@@ -50,6 +67,7 @@ def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None =
     results: dict[str, Any] = {
         "selected_units": selected_units,
         "unit_summary": _df_records(unit_summary),
+        "multistep_comparison": [],
         "units": {},
         "notes": [],
     }
@@ -59,6 +77,7 @@ def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None =
             f"prompt 中写到数据结束于 2020-01-13；实际 CSV 结束日期为 {actual_end}。"
         )
 
+    multistep_frames: list[pd.DataFrame] = []
     for unit in selected_units:
         raw = load_raw_unit(unit, data_dir)
         standardized_raw = standardize_columns(raw)
@@ -103,6 +122,25 @@ def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None =
 
         forecast = monte_carlo_forecast(model_df, calibration.params, ekf, ml.model, horizon=30, n_samples=100)
         retrospective = retrospective_cip_validation(model_df, calibration.params, ekf, ml.model, horizon=30)
+        multistep_detail = compare_multistep_models(
+            model_df,
+            calibration.params,
+            calibration.simulation.predicted_s3sf,
+            calibration.simulation.R_f,
+            calibration.simulation.R_rev,
+            calibration.simulation.R_irrev,
+            ekf,
+            ml_model=ml.model,
+            horizons=(1, 7, 14, 30),
+            origin_step=7,
+            use_known_future_inputs=True,
+        )
+        if not multistep_detail.empty:
+            multistep_frames.append(multistep_detail.assign(unit=unit))
+        unit_multistep_summary = _summarize_multistep(
+            multistep_detail.assign(unit=unit),
+            group_cols=("unit", "model", "horizon"),
+        )
 
         plots = {
             "stage0": stage0_plot,
@@ -128,9 +166,17 @@ def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None =
             "mechanistic": {
                 "params": {
                     "R_m": calibration.params.R_m,
+                    "alpha_rev": calibration.params.alpha_rev,
+                    "alpha_irrev": calibration.params.alpha_irrev,
+                    "gamma_rev": calibration.params.gamma_rev,
+                    "k_cip_rev": calibration.params.k_cip_rev,
+                    "k_cip_irrev": calibration.params.k_cip_irrev,
                     "beta": calibration.params.beta,
                     "k_cip": calibration.params.k_cip,
                     "weights": calibration.params.weights,
+                    "pressure_weight": calibration.params.pressure_weight,
+                    "age_weight": calibration.params.age_weight,
+                    "initial_rev_fraction": calibration.params.initial_rev_fraction,
                 },
                 "train_metrics": calibration.train_metrics,
                 "validation_metrics": calibration.validation_metrics,
@@ -165,9 +211,25 @@ def run_pipeline(root: Path | str | None = None, units: tuple[str, str] | None =
                 "ttt_summary": forecast.ttt_summary,
                 "warning_level": forecast.warning_level,
                 "retrospective": retrospective,
+                "multistep_summary": _df_records(unit_multistep_summary),
             },
             "plots": {name: str(path.relative_to(root)) for name, path in plots.items()},
         }
+
+    if multistep_frames:
+        multistep_all = pd.concat(multistep_frames, ignore_index=True)
+    else:
+        multistep_all = pd.DataFrame()
+    unit_multistep_path = table_dir / "unit_multistep_model_comparison.csv"
+    all_multistep_path = table_dir / "all_units_multistep_model_comparison.csv"
+    _summarize_multistep(multistep_all, group_cols=("unit", "model", "horizon")).to_csv(
+        unit_multistep_path,
+        index=False,
+        encoding="utf-8",
+    )
+    all_multistep_summary = _summarize_multistep(multistep_all, group_cols=("model", "horizon"))
+    all_multistep_summary.to_csv(all_multistep_path, index=False, encoding="utf-8")
+    results["multistep_comparison"] = _df_records(all_multistep_summary)
 
     metrics_path = output_dir / "metrics.json"
     metrics_path.write_text(json.dumps(_jsonable(results), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -386,24 +448,28 @@ def _render_report(results: dict[str, Any]) -> str:
     lines.append("")
 
     lines.extend(["## 2. 机理模型", ""])
-    lines.append("| 单元 | R_m | beta | k_cip | 权重(TOC,EC,浊度,pH) | 验证 RMSE | 验证 MAE | 验证 R² | 物理检查 |")
-    lines.append("| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |")
+    lines.append("| 单元 | R_m | alpha_rev | alpha_irrev | gamma_rev | k_cip_rev | k_cip_irrev | 权重(TOC,EC,浊度,pH) | 验证 RMSE | 验证 MAE | 验证 R² | 物理检查 |")
+    lines.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |")
     for unit, data in results["units"].items():
         mech = data["mechanistic"]
         params = mech["params"]
         metrics = mech["validation_metrics"]
         checks = mech["physical_checks"]
         check_text = (
-            f"β>0={checks['beta_positive']}, k_cip>0={checks['k_cip_positive']}, "
+            f"αrev>0={checks['alpha_rev_positive']}, αirrev≥0={checks['alpha_irrev_positive']}, "
+            f"CIPrev≥CIPirrev={checks['cip_rev_ge_irrev']}, "
             f"日增≤5%Rm={checks['daily_growth_le_5pct_Rm']}"
         )
         weight_text = ", ".join(_fmt(x, 3) for x in params["weights"])
         lines.append(
-            f"| {unit} | {_fmt(params['R_m'])} | {_fmt(params['beta'])} | {_fmt(params['k_cip'])} | "
-            f"{weight_text} | {_fmt(metrics['rmse'])} | {_fmt(metrics['mae'])} | {_fmt(metrics['r2'])} | {check_text} |"
+            f"| {unit} | {_fmt(params['R_m'])} | {_fmt(params['alpha_rev'])} | "
+            f"{_fmt(params['alpha_irrev'])} | {_fmt(params['gamma_rev'])} | "
+            f"{_fmt(params['k_cip_rev'])} | {_fmt(params['k_cip_irrev'])} | "
+            f"{weight_text} | {_fmt(metrics['rmse'])} | {_fmt(metrics['mae'])} | "
+            f"{_fmt(metrics['r2'])} | {check_text} |"
         )
     lines.append("")
-    lines.append("说明：`s3sf × tcf` 用于温度标准化，`R_rel=1/(s3sf×tcf)`，阻力分解为 `R_m + R_f`，未引入 MBR 的可逆滤饼层。")
+    lines.append("说明：`s3sf × tcf` 用于温度标准化，`R_rel=1/(s3sf×tcf)`，阻力分解为 `R_m + R_rev + R_irrev`；`R_rev` 表示可逆污染并允许自然恢复，`R_irrev` 表示慢速不可逆累积。")
     lines.append("")
 
     lines.extend(["## 3. EKF 性能", ""])
@@ -451,6 +517,17 @@ def _render_report(results: dict[str, Any]) -> str:
             )
     lines.append("")
 
+    if results.get("multistep_comparison"):
+        lines.extend(["## 4.2 长步长滚动预测", ""])
+        lines.append("| 模型 | 步长 | RMSE | MAE | Bias | 样本数 |")
+        lines.append("| --- | ---: | ---: | ---: | ---: | ---: |")
+        for row in results["multistep_comparison"]:
+            lines.append(
+                f"| {row['model']} | {row['horizon']} | {_fmt(row['rmse'])} | "
+                f"{_fmt(row['mae'])} | {_fmt(row['bias'])} | {row['n']} |"
+            )
+        lines.append("")
+
     lines.extend(["## 5. 预测能力", ""])
     lines.append("| 单元 | 当前预警 | 黄色阈值 | 红色阈值 | TTT 黄色中位数 | TTT 红色中位数 | CIP 命中率 | 误报率 | 提前量中位数 |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
@@ -479,6 +556,43 @@ def _render_report(results: dict[str, Any]) -> str:
             lines.append(f"- {name}: ![]({plot_path})")
         lines.append("")
     return "\n".join(lines)
+
+
+def _summarize_multistep(
+    comparison: pd.DataFrame,
+    group_cols: tuple[str, ...] = ("model", "horizon"),
+) -> pd.DataFrame:
+    columns = [*group_cols, "n", "rmse", "mae", "bias"]
+    if comparison.empty:
+        return pd.DataFrame(columns=columns)
+
+    required = set(group_cols) | {"squared_error", "abs_error", "error"}
+    if not required.issubset(comparison.columns):
+        return pd.DataFrame(columns=columns)
+
+    rows: list[dict[str, Any]] = []
+    for keys, group in comparison.groupby(list(group_cols), dropna=False):
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        squared = pd.to_numeric(group["squared_error"], errors="coerce")
+        absolute = pd.to_numeric(group["abs_error"], errors="coerce")
+        error = pd.to_numeric(group["error"], errors="coerce")
+        valid = squared.notna() & absolute.notna() & error.notna()
+        if not valid.any():
+            continue
+        row = {col: value for col, value in zip(group_cols, keys, strict=True)}
+        row.update(
+            {
+                "n": int(valid.sum()),
+                "rmse": float(np.sqrt(squared[valid].mean())),
+                "mae": float(absolute[valid].mean()),
+                "bias": float(error[valid].mean()),
+            }
+        )
+        rows.append(row)
+    if not rows:
+        return pd.DataFrame(columns=columns)
+    return pd.DataFrame(rows, columns=columns).sort_values(list(group_cols)).reset_index(drop=True)
 
 
 def _df_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -544,13 +658,24 @@ def _pct(value: Any) -> str:
     return f"{number:.1%}"
 
 
-def main() -> int:
-    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
-    results = run_pipeline(root)
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="运行 RO 膜污染预测验证流程")
+    parser.add_argument("root", nargs="?", help="项目根目录，默认使用当前包所在项目")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--units", nargs="+", help="仅运行指定 RO 单元，例如 A01 G03")
+    group.add_argument("--all-units", action="store_true", help="运行数据目录中的全部 RO 单元")
+    args = parser.parse_args(argv)
+
+    root = Path(args.root) if args.root else Path(__file__).resolve().parents[1]
+    results = run_pipeline(
+        root,
+        units=tuple(args.units) if args.units else None,
+        all_units=bool(args.all_units),
+    )
     print(f"Generated report: {root / 'output' / 'ro_validation_report.md'}")
     print(f"Selected units: {', '.join(results['selected_units'])}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
