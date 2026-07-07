@@ -1,0 +1,12 @@
+{
+  "source_detail": "output\\experiments\\20260707_165950_two-layer-all-pools\\figures\\A01_h14_multistep_curves\\tables\\A01_h14_lead_01_14_forecast_detail.csv",
+  "validation_start": "2020-06-04",
+  "colors_match": "output/figures/A01_h14_forecast_curves",
+  "markers": "all observed and predicted points use circle markers",
+  "outputs": {
+    "A01_h14_multistep_curves": 14,
+    "A01_h14_single_algorithm_vs_actual": 56,
+    "A01_h14_multistep_curves_validation_only": 14,
+    "A01_h14_single_algorithm_vs_actual_validation_only": 56
+  }
+}

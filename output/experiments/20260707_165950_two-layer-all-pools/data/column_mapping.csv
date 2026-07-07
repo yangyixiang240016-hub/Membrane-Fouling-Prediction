@@ -1,0 +1,11 @@
+concept,ae_column,fg_column,standard_column
+进水压力,feed_psi,feed_press_stage_1,feed_psi
+浓缩液压力,conc_psi,conc_press,conc_psi
+渗透液压力,perm_psi,perm_press_unit,perm_psi
+第二段流量,stage_2_flow,perm_flow_stage_2,stage_2_flow
+第三段流量,stage_3_flow,perm_flow_stage_3,stage_3_flow
+第三段差压,x3rd_pass_dp,stage_3_d_p,x3rd_pass_dp
+第一段比通量,stage_1_sf,stage_1_sf,stage_1_sf
+第三段比通量,s3sf,s3sf,s3sf
+净驱动压力,stage_3_net_driving_press,stage_3_net_driving_press,stage_3_net_driving_press
+CIP 标记,cip,cip,cip

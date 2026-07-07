@@ -1,0 +1,17 @@
+{
+  "source_table": "output\\experiments\\20260707_165950_two-layer-all-pools\\figures\\A01_h14_multistep_curves\\tables\\A01_h14_lead_01_14_forecast_detail.csv",
+  "output_dir": "output\\experiments\\20260707_165950_two-layer-all-pools\\figures\\A01_h14_single_algorithm_vs_actual",
+  "algorithms": [
+    "mechanistic",
+    "ekf",
+    "hybrid",
+    "persistence"
+  ],
+  "figure_count": 56,
+  "figures_per_algorithm": {
+    "mechanistic": 14,
+    "ekf": 14,
+    "hybrid": 14,
+    "persistence": 14
+  }
+}

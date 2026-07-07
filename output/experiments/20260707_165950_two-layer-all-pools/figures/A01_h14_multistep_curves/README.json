@@ -1,0 +1,32 @@
+{
+  "experiment_dir": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\output\\experiments\\20260707_165950_two-layer-all-pools",
+  "output_dir": "C:\\Users\\59790\\Desktop\\膜污染预测（机理+数据驱动）\\Membrane Fouling Prediction\\output\\experiments\\20260707_165950_two-layer-all-pools\\figures\\A01_h14_multistep_curves",
+  "unit": "A01",
+  "horizon": 14,
+  "lead_days": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "algorithms": [
+    "mechanistic",
+    "ekf",
+    "hybrid",
+    "persistence"
+  ],
+  "ml_passed_gate": false,
+  "ml_reason": "残差解释力 0.000 < 0.20；RMSE 改善 0.2% < 5%",
+  "figure_count": 14,
+  "detail_rows": 10220
+}
