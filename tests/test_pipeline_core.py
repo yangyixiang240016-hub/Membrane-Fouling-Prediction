@@ -490,3 +490,52 @@ def test_report_renders_two_layer_mechanistic_parameters():
 
     assert "alpha_rev" in report
     assert "`R_m + R_rev + R_irrev`" in report
+
+
+def test_experiment_context_creates_named_output_subfolder(tmp_path):
+    from datetime import datetime
+
+    from src.run_ro_validation import _create_experiment_context
+
+    context = _create_experiment_context(
+        tmp_path,
+        experiment_name="two layer v1",
+        timestamp=datetime(2026, 7, 7, 15, 30, 12),
+    )
+
+    assert context.experiment_id == "20260707_153012_two-layer-v1"
+    assert context.experiment_dir == tmp_path / "output" / "experiments" / context.experiment_id
+    assert context.data_dir == context.experiment_dir / "data"
+    assert context.figure_dir == context.experiment_dir / "figures"
+    assert context.table_dir == context.experiment_dir / "tables"
+    assert context.notebook_dir == context.experiment_dir / "notebooks"
+    assert context.experiment_dir.is_dir()
+
+
+def test_legacy_mirror_copies_experiment_outputs(tmp_path):
+    from datetime import datetime
+
+    from src.run_ro_validation import _create_experiment_context, _mirror_legacy_outputs
+
+    context = _create_experiment_context(
+        tmp_path,
+        experiment_name="archive",
+        timestamp=datetime(2026, 7, 7, 15, 30, 12),
+    )
+    for path in (context.data_dir, context.figure_dir, context.table_dir, context.notebook_dir):
+        path.mkdir(parents=True, exist_ok=True)
+    (context.experiment_dir / "metrics.json").write_text("{}", encoding="utf-8")
+    (context.experiment_dir / "ro_validation_report.md").write_text("# report", encoding="utf-8")
+    (context.data_dir / "minimal_dataset_A01.csv").write_text("date,s3sf\n", encoding="utf-8")
+    (context.figure_dir / "A01.png").write_text("figure", encoding="utf-8")
+    (context.table_dir / "summary.csv").write_text("model,rmse\n", encoding="utf-8")
+    (context.notebook_dir / "report.ipynb").write_text("{}", encoding="utf-8")
+
+    _mirror_legacy_outputs(context)
+
+    assert (tmp_path / "output" / "metrics.json").read_text(encoding="utf-8") == "{}"
+    assert (tmp_path / "output" / "ro_validation_report.md").read_text(encoding="utf-8") == "# report"
+    assert (tmp_path / "data" / "minimal_dataset_A01.csv").exists()
+    assert (tmp_path / "output" / "figures" / "A01.png").exists()
+    assert (tmp_path / "output" / "tables" / "summary.csv").exists()
+    assert (tmp_path / "notebooks" / "report.ipynb").exists()

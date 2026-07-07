@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,19 +34,107 @@ from .prediction import compare_multistep_models, monte_carlo_forecast, retrospe
 from .ro_mechanistic import calibrate_mechanistic, regression_metrics
 
 
+@dataclass(frozen=True)
+class ExperimentContext:
+    root: Path
+    experiment_id: str
+    experiment_dir: Path
+    data_dir: Path
+    figure_dir: Path
+    table_dir: Path
+    notebook_dir: Path
+    legacy_data_dir: Path
+    legacy_output_dir: Path
+    legacy_notebook_dir: Path
+
+
+def _create_experiment_context(
+    root: Path | str,
+    experiment_name: str | None = None,
+    timestamp: datetime | None = None,
+) -> ExperimentContext:
+    root = Path(root)
+    stamp = (timestamp or datetime.now()).strftime("%Y%m%d_%H%M%S")
+    slug = _safe_experiment_name(experiment_name)
+    base_id = f"{stamp}_{slug}" if slug else stamp
+    experiments_dir = root / "output" / "experiments"
+    experiments_dir.mkdir(parents=True, exist_ok=True)
+
+    experiment_id = base_id
+    experiment_dir = experiments_dir / experiment_id
+    suffix = 2
+    while experiment_dir.exists():
+        experiment_id = f"{base_id}_{suffix:02d}"
+        experiment_dir = experiments_dir / experiment_id
+        suffix += 1
+    experiment_dir.mkdir(parents=True, exist_ok=False)
+
+    return ExperimentContext(
+        root=root,
+        experiment_id=experiment_id,
+        experiment_dir=experiment_dir,
+        data_dir=experiment_dir / "data",
+        figure_dir=experiment_dir / "figures",
+        table_dir=experiment_dir / "tables",
+        notebook_dir=experiment_dir / "notebooks",
+        legacy_data_dir=root / "data",
+        legacy_output_dir=root / "output",
+        legacy_notebook_dir=root / "notebooks",
+    )
+
+
+def _safe_experiment_name(experiment_name: str | None) -> str:
+    if experiment_name is None:
+        return ""
+    value = str(experiment_name).strip()
+    if not value:
+        return ""
+    value = re.sub(r'[<>:"/\\|?*\s]+', "-", value)
+    value = re.sub(r"-+", "-", value).strip("-._")
+    return value
+
+
+def _mirror_legacy_outputs(context: ExperimentContext) -> None:
+    context.legacy_output_dir.mkdir(parents=True, exist_ok=True)
+    _copy_file_if_exists(context.experiment_dir / "metrics.json", context.legacy_output_dir / "metrics.json")
+    _copy_file_if_exists(
+        context.experiment_dir / "ro_validation_report.md",
+        context.legacy_output_dir / "ro_validation_report.md",
+    )
+    _copy_dir_contents(context.data_dir, context.legacy_data_dir)
+    _copy_dir_contents(context.figure_dir, context.legacy_output_dir / "figures")
+    _copy_dir_contents(context.table_dir, context.legacy_output_dir / "tables")
+    _copy_dir_contents(context.notebook_dir, context.legacy_notebook_dir)
+
+
+def _copy_file_if_exists(source: Path, target: Path) -> None:
+    if not source.exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+
+
+def _copy_dir_contents(source: Path, target: Path) -> None:
+    if not source.exists():
+        return
+    shutil.copytree(source, target, dirs_exist_ok=True)
+
+
 def run_pipeline(
     root: Path | str | None = None,
     units: tuple[str, ...] | None = None,
     all_units: bool = False,
+    experiment_name: str | None = None,
 ) -> dict[str, Any]:
     root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
     data_dir = root / "dataverse_files" / "CSV files"
-    data_out = root / "data"
-    output_dir = root / "output"
-    figure_dir = output_dir / "figures"
-    table_dir = output_dir / "tables"
-    notebook_dir = root / "notebooks"
-    for path in (data_out, output_dir, figure_dir, table_dir, notebook_dir):
+    experiment = _create_experiment_context(root, experiment_name=experiment_name)
+    data_out = experiment.data_dir
+    output_dir = experiment.experiment_dir
+    figure_dir = experiment.figure_dir
+    table_dir = experiment.table_dir
+    notebook_dir = experiment.notebook_dir
+    for path in (data_out, figure_dir, table_dir, notebook_dir):
         path.mkdir(parents=True, exist_ok=True)
 
     unit_summary = summarize_units(data_dir)
@@ -65,6 +157,8 @@ def run_pipeline(
     unit_summary.to_csv(data_out / "unit_selection_summary.csv", index=False, encoding="utf-8")
 
     results: dict[str, Any] = {
+        "experiment_id": experiment.experiment_id,
+        "experiment_dir": str(experiment.experiment_dir.relative_to(root)),
         "selected_units": selected_units,
         "unit_summary": _df_records(unit_summary),
         "multistep_comparison": [],
@@ -235,15 +329,21 @@ def run_pipeline(
     metrics_path.write_text(json.dumps(_jsonable(results), ensure_ascii=False, indent=2), encoding="utf-8")
     report_path = output_dir / "ro_validation_report.md"
     report_path.write_text(_render_report(results), encoding="utf-8")
-    create_notebooks(root)
+    create_notebooks(root, notebook_dir=notebook_dir, metrics_path=metrics_path)
+    _mirror_legacy_outputs(experiment)
     return results
 
 
-def create_notebooks(root: Path | str | None = None) -> None:
+def create_notebooks(
+    root: Path | str | None = None,
+    notebook_dir: Path | str | None = None,
+    metrics_path: Path | str | None = None,
+) -> None:
     import nbformat as nbf
 
     root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
-    notebook_dir = root / "notebooks"
+    notebook_dir = Path(notebook_dir) if notebook_dir is not None else root / "notebooks"
+    metrics_path = Path(metrics_path) if metrics_path is not None else root / "output" / "metrics.json"
     notebook_dir.mkdir(parents=True, exist_ok=True)
     notebooks = [
         (
@@ -283,12 +383,20 @@ import json
 import sys
 import pandas as pd
 
-ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+CURRENT = Path.cwd()
+RUN_DIR = CURRENT.parent if CURRENT.name == "notebooks" else CURRENT
+if RUN_DIR.parent.name == "experiments" and RUN_DIR.parent.parent.name == "output":
+    ROOT = RUN_DIR.parent.parent.parent
+else:
+    ROOT = RUN_DIR
 sys.path.insert(0, str(ROOT))
-metrics_path = ROOT / "output" / "metrics.json"
+ARCHIVED_METRICS = Path(r"__ARCHIVED_METRICS__")
+metrics_candidates = [ARCHIVED_METRICS, RUN_DIR / "metrics.json", ROOT / "output" / "metrics.json"]
+metrics_path = next((path for path in metrics_candidates if path.exists()), metrics_candidates[-1])
 if not metrics_path.exists():
     from src.run_ro_validation import run_pipeline
-    run_pipeline(ROOT)
+    generated = run_pipeline(ROOT)
+    metrics_path = ROOT / generated["experiment_dir"] / "metrics.json"
 metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
 
 def _unit_table(metrics, section, nested=None):
@@ -304,7 +412,7 @@ def _unit_table(metrics, section, nested=None):
             row[section] = payload
         rows.append(row)
     return pd.DataFrame(rows)
-""".strip()
+""".strip().replace("__ARCHIVED_METRICS__", str(metrics_path))
     for filename, title, description, code in notebooks:
         nb = nbf.v4.new_notebook()
         nb["cells"] = [
@@ -661,6 +769,7 @@ def _pct(value: Any) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="运行 RO 膜污染预测验证流程")
     parser.add_argument("root", nargs="?", help="项目根目录，默认使用当前包所在项目")
+    parser.add_argument("--experiment-name", help="实验名称，会追加到本次输出子目录名")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--units", nargs="+", help="仅运行指定 RO 单元，例如 A01 G03")
     group.add_argument("--all-units", action="store_true", help="运行数据目录中的全部 RO 单元")
@@ -671,8 +780,11 @@ def main(argv: list[str] | None = None) -> int:
         root,
         units=tuple(args.units) if args.units else None,
         all_units=bool(args.all_units),
+        experiment_name=args.experiment_name,
     )
     print(f"Generated report: {root / 'output' / 'ro_validation_report.md'}")
+    print(f"Experiment: {results['experiment_id']}")
+    print(f"Experiment dir: {root / results['experiment_dir']}")
     print(f"Selected units: {', '.join(results['selected_units'])}")
     return 0
 
