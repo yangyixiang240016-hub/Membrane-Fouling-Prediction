@@ -270,6 +270,96 @@ def test_open_loop_forecast_uses_layer_ratio_for_stochastic_samples():
     assert reversible.iloc[0] > irreversible.iloc[0]
 
 
+def test_open_loop_forecast_uses_full_series_known_future_modifiers():
+    from src.prediction import open_loop_forecast
+
+    df = _long_frame(periods=10).set_index("date")
+    df["cip"] = 0
+    df["tcf"] = 1.0
+    df["rof_toc_avg"] = np.linspace(1.0, 10.0, len(df))
+    df["ec"] = np.linspace(400.0, 900.0, len(df))
+    df["turb"] = np.linspace(0.1, 1.0, len(df))
+    df["ph"] = np.linspace(10.0, 6.0, len(df))
+    state_R_f = pd.Series(0.0, index=df.index)
+    state_R_rev = pd.Series(0.0, index=df.index)
+    state_R_irrev = pd.Series(0.0, index=df.index)
+
+    growth_params = _mechanistic_params(
+        R_m=1.0,
+        alpha_rev=0.5,
+        alpha_irrev=0.0,
+        gamma_rev=0.0,
+        k_cip_rev=0.0,
+        k_cip_irrev=0.0,
+    )
+    no_growth_params = _mechanistic_params(
+        R_m=1.0,
+        alpha_rev=0.0,
+        alpha_irrev=0.0,
+        gamma_rev=0.0,
+        k_cip_rev=0.0,
+        k_cip_irrev=0.0,
+    )
+
+    with_growth = open_loop_forecast(
+        df,
+        growth_params,
+        now_pos=2,
+        horizon=1,
+        state_R_f=state_R_f,
+        state_R_rev=state_R_rev,
+        state_R_irrev=state_R_irrev,
+        n_samples=1,
+        use_known_future_inputs=True,
+    )
+    without_growth = open_loop_forecast(
+        df,
+        no_growth_params,
+        now_pos=2,
+        horizon=1,
+        state_R_f=state_R_f,
+        state_R_rev=state_R_rev,
+        state_R_irrev=state_R_irrev,
+        n_samples=1,
+        use_known_future_inputs=True,
+    )
+
+    assert with_growth.iloc[0] < without_growth.iloc[0]
+
+
+def test_compare_multistep_models_does_not_treat_residual_predict_as_growth_propensity():
+    from src.ekf import run_ekf
+    from src.prediction import compare_multistep_models
+    from src.ro_mechanistic import simulate_mechanistic
+
+    class PredictOnlyResidual:
+        enabled = True
+
+        def predict(self, features):
+            return pd.Series(1.0, index=features.index)
+
+    df = _long_frame(periods=10).set_index("date")
+    df["cip"] = 0
+    params = _mechanistic_params(R_m=1.0, alpha_rev=0.02, alpha_irrev=0.01, k_cip_rev=0.0)
+    mechanistic = simulate_mechanistic(df, params)
+    ekf = run_ekf(df, params)
+
+    comparison = compare_multistep_models(
+        df,
+        params,
+        mechanistic.predicted_s3sf,
+        mechanistic.R_f,
+        mechanistic.R_rev,
+        mechanistic.R_irrev,
+        ekf,
+        ml_model=PredictOnlyResidual(),
+        horizons=(1,),
+        origin_step=3,
+    )
+
+    assert "hybrid" not in set(comparison["model"])
+
+
 def test_ekf_returns_finite_predictions_and_positive_covariance():
     from src.ekf import run_ekf
 

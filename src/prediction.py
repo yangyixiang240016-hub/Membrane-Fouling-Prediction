@@ -166,6 +166,7 @@ def open_loop_forecast(
         pressure_history = np.array([1.0])
     if len(age_history) == 0:
         age_history = np.array([1.0])
+    known_future_inputs = _known_future_input_series(df, params) if use_known_future_inputs else None
 
     if state_R_rev is not None and state_R_irrev is not None:
         start_rev = _series_value(state_R_rev, now_pos, 0.0)
@@ -182,6 +183,7 @@ def open_loop_forecast(
     )
 
     latest = df.iloc[[now_pos]].copy()
+    use_propensity_growth = _supports_propensity_growth(propensity_model)
     ml_growth_by_step = _ml_growth_by_step(latest, horizon, propensity_model)
 
     n_samples = max(1, int(n_samples))
@@ -207,17 +209,16 @@ def open_loop_forecast(
                 cip_history,
                 pressure_history,
                 age_history,
-                params,
                 rng,
                 deterministic=n_samples == 1,
                 use_known_future_inputs=use_known_future_inputs,
+                known_future_inputs=known_future_inputs,
             )
             base_rev_growth = max(params.alpha_rev * j_future * c_future * pressure_future, 0.0)
             irrev_growth = max(params.alpha_irrev * j_future * c_future * age_future, 0.0)
             rev_growth = base_rev_growth
             if (
-                propensity_model is not None
-                and getattr(propensity_model, "enabled", True)
+                use_propensity_growth
                 and step >= max(1, ml_start_day)
             ):
                 ml_growth = ml_growth_by_step.get(step, base_rev_growth + irrev_growth)
@@ -301,7 +302,7 @@ def compare_multistep_models(
                 use_known_future_inputs=use_known_future_inputs,
             ),
         }
-        if ml_model is not None:
+        if _supports_propensity_growth(ml_model):
             forecasts["hybrid"] = open_loop_forecast(
                 df,
                 params,
@@ -492,12 +493,33 @@ def _finite_or_default(value: float, default: float) -> float:
     return value if np.isfinite(value) else float(default)
 
 
+def _known_future_input_series(df: pd.DataFrame, params: MechanisticParams) -> dict[str, pd.Series]:
+    index = df.index
+    cip = df["cip"] if "cip" in df.columns else pd.Series(0.0, index=index)
+    return {
+        "j": flux_lmh_to_m_per_day(df["stage_3_flux"]).reindex(index),
+        "c": compute_c_foulant(df, params.weights).reindex(index),
+        "tcf": pd.to_numeric(df["tcf"], errors="coerce").reindex(index),
+        "cip": pd.to_numeric(cip, errors="coerce").fillna(0.0).reindex(index),
+        "pressure": compute_pressure_modifier(df, params.pressure_weight).reindex(index),
+        "age": compute_age_modifier(df, params.age_weight).reindex(index),
+    }
+
+
+def _supports_propensity_growth(propensity_model: object | None) -> bool:
+    return (
+        propensity_model is not None
+        and getattr(propensity_model, "enabled", True)
+        and callable(getattr(propensity_model, "predict_alpha", None))
+    )
+
+
 def _ml_growth_by_step(
     latest: pd.DataFrame,
     horizon: int,
     propensity_model: object | None,
 ) -> dict[int, float]:
-    if propensity_model is None or not getattr(propensity_model, "enabled", True):
+    if not _supports_propensity_growth(propensity_model):
         return {}
     growth_by_step: dict[int, float] = {}
     for step in range(1, horizon + 1):
@@ -508,10 +530,7 @@ def _ml_growth_by_step(
 
 def _predict_propensity_growth(propensity_model: object, row: pd.DataFrame) -> float:
     features = build_residual_features(row)
-    try:
-        prediction = propensity_model.predict(features)
-    except Exception:
-        prediction = propensity_model.predict(row)
+    prediction = propensity_model.predict_alpha(features)
     if isinstance(prediction, pd.Series):
         value = float(prediction.iloc[0])
     else:
@@ -529,22 +548,19 @@ def _future_inputs(
     cip_history: np.ndarray,
     pressure_history: np.ndarray,
     age_history: np.ndarray,
-    params: MechanisticParams,
     rng: np.random.Generator,
     deterministic: bool,
     use_known_future_inputs: bool,
+    known_future_inputs: dict[str, pd.Series] | None = None,
 ) -> tuple[float, float, float, float, float, float]:
     future_pos = now_pos + step
-    if use_known_future_inputs and future_pos < len(df):
-        row = df.iloc[[future_pos]].copy()
-        j_future = float(flux_lmh_to_m_per_day(row["stage_3_flux"]).iloc[0])
-        c_future = float(compute_c_foulant(row, params.weights).iloc[0])
-        tcf_future = float(pd.to_numeric(row["tcf"], errors="coerce").iloc[0])
-        cip_future = float(
-            pd.to_numeric(row.get("cip", pd.Series(0.0, index=row.index)), errors="coerce").fillna(0.0).iloc[0]
-        )
-        pressure_future = float(compute_pressure_modifier(row, params.pressure_weight).iloc[0])
-        age_future = float(compute_age_modifier(row, params.age_weight).iloc[0])
+    if use_known_future_inputs and known_future_inputs is not None and future_pos < len(df):
+        j_future = _series_value(known_future_inputs["j"], future_pos, float(j_history[-1]))
+        c_future = _series_value(known_future_inputs["c"], future_pos, float(c_history[-1]))
+        tcf_future = _series_value(known_future_inputs["tcf"], future_pos, float(tcf_history[-1]))
+        cip_future = _series_value(known_future_inputs["cip"], future_pos, float(cip_history[-1]))
+        pressure_future = _series_value(known_future_inputs["pressure"], future_pos, float(pressure_history[-1]))
+        age_future = _series_value(known_future_inputs["age"], future_pos, float(age_history[-1]))
         return (
             _finite_or_default(j_future, float(j_history[-1])),
             _finite_or_default(c_future, float(c_history[-1])),
