@@ -225,6 +225,51 @@ def test_open_loop_forecast_uses_two_layer_state_updates():
     np.testing.assert_allclose(forecast.iloc[0], expected)
 
 
+def test_open_loop_forecast_uses_layer_ratio_for_stochastic_samples():
+    from src.prediction import open_loop_forecast
+
+    df = _long_frame(periods=8).set_index("date")
+    df["cip"] = 0
+    params = _mechanistic_params(
+        R_m=1.0,
+        alpha_rev=0.0,
+        alpha_irrev=0.0,
+        gamma_rev=0.2,
+        k_cip_rev=0.0,
+        k_cip_irrev=0.0,
+        initial_rev_fraction=0.5,
+    )
+    state_R_f = pd.Series(2.0, index=df.index)
+    state_P = pd.Series(0.0, index=df.index)
+
+    reversible = open_loop_forecast(
+        df,
+        params,
+        now_pos=2,
+        horizon=1,
+        state_R_f=state_R_f,
+        state_P=state_P,
+        state_R_rev=pd.Series(2.0, index=df.index),
+        state_R_irrev=pd.Series(0.0, index=df.index),
+        n_samples=5,
+        seed=7,
+    )
+    irreversible = open_loop_forecast(
+        df,
+        params,
+        now_pos=2,
+        horizon=1,
+        state_R_f=state_R_f,
+        state_P=state_P,
+        state_R_rev=pd.Series(0.0, index=df.index),
+        state_R_irrev=pd.Series(2.0, index=df.index),
+        n_samples=5,
+        seed=7,
+    )
+
+    assert reversible.iloc[0] > irreversible.iloc[0]
+
+
 def test_ekf_returns_finite_predictions_and_positive_covariance():
     from src.ekf import run_ekf
 

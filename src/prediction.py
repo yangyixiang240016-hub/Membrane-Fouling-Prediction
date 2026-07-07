@@ -174,6 +174,12 @@ def open_loop_forecast(
         rev_fraction = float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
         start_rev = start_mean * rev_fraction
         start_irrev = start_mean - start_rev
+    start_layer_total = max(start_rev + start_irrev, 0.0)
+    start_rev_fraction = (
+        float(np.clip(start_rev / start_layer_total, 0.0, 1.0))
+        if start_layer_total > EPS
+        else float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
+    )
 
     latest = df.iloc[[now_pos]].copy()
     ml_growth_by_step = _ml_growth_by_step(latest, horizon, propensity_model)
@@ -186,8 +192,7 @@ def open_loop_forecast(
             R_irrev = max(start_irrev, 0.0)
         else:
             total_start = max(rng.normal(start_mean, start_sd), 0.0)
-            rev_fraction = float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
-            R_rev = max(total_start * rev_fraction, 0.0)
+            R_rev = max(total_start * start_rev_fraction, 0.0)
             R_irrev = max(total_start - R_rev, 0.0)
 
         for day in range(horizon):
