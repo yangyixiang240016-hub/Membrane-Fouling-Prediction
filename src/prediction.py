@@ -8,7 +8,14 @@ import pandas as pd
 
 from .ekf import EKFResult
 from .ml_constrained import ResidualModel, build_residual_features
-from .ro_mechanistic import EPS, MechanisticParams, compute_c_foulant, flux_lmh_to_m_per_day
+from .ro_mechanistic import (
+    EPS,
+    MechanisticParams,
+    compute_age_modifier,
+    compute_c_foulant,
+    compute_pressure_modifier,
+    flux_lmh_to_m_per_day,
+)
 
 
 @dataclass
@@ -107,6 +114,234 @@ def monte_carlo_forecast(
     )
 
 
+def open_loop_forecast(
+    df: pd.DataFrame,
+    params: MechanisticParams,
+    now_pos: int | pd.Timestamp | None = None,
+    horizon: int = 30,
+    state_R_f: pd.Series | None = None,
+    state_P: pd.Series | None = None,
+    state_R_rev: pd.Series | None = None,
+    state_R_irrev: pd.Series | None = None,
+    propensity_model: object | None = None,
+    alpha_blend: float = 0.5,
+    ml_start_day: int = 1,
+    n_samples: int = 1,
+    seed: int = 42,
+    use_known_future_inputs: bool = False,
+    t_now: pd.Timestamp | None = None,
+) -> pd.Series:
+    rng = np.random.default_rng(seed)
+    horizon = max(0, int(horizon))
+    if horizon == 0:
+        return pd.Series(dtype=float, name="open_loop_s3sf")
+
+    now_pos = _resolve_now_pos(df, now_pos, t_now)
+    history = df.iloc[max(0, now_pos - 30) : now_pos + 1]
+    R_m = max(float(params.R_m), EPS)
+
+    observed_start = _observed_resistance_state(df, now_pos, R_m)
+    start_mean = _series_value(state_R_f, now_pos, observed_start)
+    start_sd = float(np.sqrt(max(_series_value(state_P, now_pos, 0.0), 0.0)))
+
+    j_history = _finite_array(flux_lmh_to_m_per_day(history["stage_3_flux"]), default=np.nan)
+    c_history = _finite_array(compute_c_foulant(history, params.weights), default=np.nan)
+    tcf_history = _finite_array(pd.to_numeric(history["tcf"], errors="coerce"), default=np.nan)
+    cip_history = _finite_array(
+        pd.to_numeric(history.get("cip", pd.Series(0.0, index=history.index)), errors="coerce").fillna(0.0),
+        default=0.0,
+    )
+    pressure_history = compute_pressure_modifier(history, params.pressure_weight).dropna().to_numpy(dtype=float)
+    age_history = compute_age_modifier(history, params.age_weight).dropna().to_numpy(dtype=float)
+
+    if len(j_history) == 0:
+        j_history = np.array([_finite_mean(flux_lmh_to_m_per_day(df["stage_3_flux"]), 0.0)])
+    if len(c_history) == 0:
+        c_history = np.array([_finite_mean(compute_c_foulant(df, params.weights), 0.0)])
+    if len(tcf_history) == 0:
+        tcf_history = np.array([_finite_mean(pd.to_numeric(df["tcf"], errors="coerce"), 1.0)])
+    if len(cip_history) == 0:
+        cip_history = np.array([0.0])
+    if len(pressure_history) == 0:
+        pressure_history = np.array([1.0])
+    if len(age_history) == 0:
+        age_history = np.array([1.0])
+
+    if state_R_rev is not None and state_R_irrev is not None:
+        start_rev = _series_value(state_R_rev, now_pos, 0.0)
+        start_irrev = _series_value(state_R_irrev, now_pos, 0.0)
+    else:
+        rev_fraction = float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
+        start_rev = start_mean * rev_fraction
+        start_irrev = start_mean - start_rev
+
+    latest = df.iloc[[now_pos]].copy()
+    ml_growth_by_step = _ml_growth_by_step(latest, horizon, propensity_model)
+
+    n_samples = max(1, int(n_samples))
+    trajectories = np.zeros((n_samples, horizon), dtype=float)
+    for sample in range(n_samples):
+        if n_samples == 1:
+            R_rev = max(start_rev, 0.0)
+            R_irrev = max(start_irrev, 0.0)
+        else:
+            total_start = max(rng.normal(start_mean, start_sd), 0.0)
+            rev_fraction = float(np.clip(params.initial_rev_fraction, 0.0, 1.0))
+            R_rev = max(total_start * rev_fraction, 0.0)
+            R_irrev = max(total_start - R_rev, 0.0)
+
+        for day in range(horizon):
+            step = day + 1
+            j_future, c_future, tcf_future, cip_future, pressure_future, age_future = _future_inputs(
+                df,
+                now_pos,
+                step,
+                j_history,
+                c_history,
+                tcf_history,
+                cip_history,
+                pressure_history,
+                age_history,
+                params,
+                rng,
+                deterministic=n_samples == 1,
+                use_known_future_inputs=use_known_future_inputs,
+            )
+            base_rev_growth = max(params.alpha_rev * j_future * c_future * pressure_future, 0.0)
+            irrev_growth = max(params.alpha_irrev * j_future * c_future * age_future, 0.0)
+            rev_growth = base_rev_growth
+            if (
+                propensity_model is not None
+                and getattr(propensity_model, "enabled", True)
+                and step >= max(1, ml_start_day)
+            ):
+                ml_growth = ml_growth_by_step.get(step, base_rev_growth + irrev_growth)
+                blend = float(np.clip(alpha_blend, 0.0, 1.0))
+                rev_growth = (1.0 - blend) * base_rev_growth + blend * max(ml_growth - irrev_growth, 0.0)
+
+            R_rev = max(
+                R_rev + rev_growth - params.gamma_rev * R_rev - params.k_cip_rev * cip_future * R_rev,
+                0.0,
+            )
+            R_irrev = max(R_irrev + irrev_growth - params.k_cip_irrev * cip_future * R_irrev, 0.0)
+            R_f = R_rev + R_irrev
+            trajectories[sample, day] = 1.0 / (max(R_m + R_f, EPS) * max(tcf_future, EPS))
+
+    days = np.arange(1, horizon + 1)
+    return pd.Series(np.median(trajectories, axis=0), index=days, name="open_loop_s3sf")
+
+
+def compare_multistep_models(
+    df: pd.DataFrame,
+    params: MechanisticParams,
+    mechanistic_pred: pd.Series,
+    mechanistic_R_f: pd.Series,
+    mechanistic_R_rev: pd.Series | None,
+    mechanistic_R_irrev: pd.Series | None,
+    ekf_result: EKFResult,
+    ml_model: ResidualModel | None = None,
+    horizons: Sequence[int] = (1, 7, 14, 30),
+    origin_step: int = 7,
+    alpha_blend: float = 0.5,
+    ml_start_day: int = 1,
+    max_origins: int | None = None,
+    use_known_future_inputs: bool = True,
+) -> pd.DataFrame:
+    horizons = tuple(sorted({int(h) for h in horizons if int(h) > 0}))
+    columns = [
+        "model",
+        "origin",
+        "target",
+        "horizon",
+        "lead_day",
+        "actual",
+        "forecast",
+        "error",
+        "abs_error",
+        "squared_error",
+    ]
+    if not horizons:
+        return pd.DataFrame(columns=columns)
+
+    max_horizon = max(horizons)
+    step = max(1, int(origin_step))
+    origins = list(range(0, max(0, len(df) - max_horizon), step))
+    if max_origins is not None:
+        origins = origins[: max(0, int(max_origins))]
+
+    observed = pd.to_numeric(df["s3sf"], errors="coerce")
+    rows: list[dict[str, object]] = []
+    for origin in origins:
+        forecasts: dict[str, pd.Series] = {
+            "mechanistic": open_loop_forecast(
+                df,
+                params,
+                now_pos=origin,
+                horizon=max_horizon,
+                state_R_f=mechanistic_R_f,
+                state_P=None,
+                state_R_rev=mechanistic_R_rev,
+                state_R_irrev=mechanistic_R_irrev,
+                n_samples=1,
+                use_known_future_inputs=use_known_future_inputs,
+            ),
+            "ekf": open_loop_forecast(
+                df,
+                params,
+                now_pos=origin,
+                horizon=max_horizon,
+                state_R_f=ekf_result.R_f,
+                state_P=ekf_result.P,
+                n_samples=1,
+                use_known_future_inputs=use_known_future_inputs,
+            ),
+        }
+        if ml_model is not None:
+            forecasts["hybrid"] = open_loop_forecast(
+                df,
+                params,
+                now_pos=origin,
+                horizon=max_horizon,
+                state_R_f=ekf_result.R_f,
+                state_P=ekf_result.P,
+                propensity_model=ml_model,
+                alpha_blend=alpha_blend,
+                ml_start_day=ml_start_day,
+                n_samples=1,
+                use_known_future_inputs=use_known_future_inputs,
+            )
+
+        for model, forecast in forecasts.items():
+            for horizon in horizons:
+                for lead_day in range(1, horizon + 1):
+                    target_pos = origin + lead_day
+                    if target_pos >= len(df):
+                        continue
+                    actual = float(observed.iloc[target_pos])
+                    predicted = float(forecast.iloc[lead_day - 1])
+                    if not (np.isfinite(actual) and np.isfinite(predicted)):
+                        continue
+                    error = predicted - actual
+                    rows.append(
+                        {
+                            "model": model,
+                            "origin": df.index[origin],
+                            "target": df.index[target_pos],
+                            "horizon": horizon,
+                            "lead_day": lead_day,
+                            "actual": actual,
+                            "forecast": predicted,
+                            "error": error,
+                            "abs_error": abs(error),
+                            "squared_error": error**2,
+                        }
+                    )
+
+    if not rows:
+        return pd.DataFrame(columns=columns)
+    return pd.DataFrame(rows, columns=columns)
+
+
 def compute_ttt_summary(
     trajectories: np.ndarray, warning_threshold: float, critical_threshold: float
 ) -> dict[str, float]:
@@ -203,6 +438,135 @@ def _future_feature_row(latest: pd.DataFrame, day: int) -> pd.DataFrame:
     row["dss"] = pd.to_numeric(row["dss"], errors="coerce") + day
     row["days_since_replacement"] = pd.to_numeric(row["days_since_replacement"], errors="coerce") + day
     return row
+
+
+def _resolve_now_pos(df: pd.DataFrame, now_pos: int | pd.Timestamp | None, t_now: pd.Timestamp | None) -> int:
+    if isinstance(now_pos, pd.Timestamp):
+        t_now = now_pos
+        now_pos = None
+    if now_pos is None:
+        if t_now is None:
+            return len(df) - 1
+        return int(df.index.get_indexer([pd.Timestamp(t_now)], method="nearest")[0])
+    return max(0, min(int(now_pos), len(df) - 1))
+
+
+def _series_value(series: pd.Series | None, pos: int, default: float) -> float:
+    if series is None or len(series) == 0:
+        return float(default)
+    value = pd.to_numeric(series, errors="coerce").iloc[max(0, min(pos, len(series) - 1))]
+    value = float(value)
+    return value if np.isfinite(value) else float(default)
+
+
+def _observed_resistance_state(df: pd.DataFrame, pos: int, R_m: float) -> float:
+    s3sf = pd.to_numeric(df["s3sf"], errors="coerce").ffill().bfill()
+    tcf = pd.to_numeric(df["tcf"], errors="coerce").ffill().bfill()
+    if len(s3sf) == 0 or len(tcf) == 0:
+        return 0.0
+    value = 1.0 / max(float(s3sf.iloc[pos]) * float(tcf.iloc[pos]), EPS) - R_m
+    return max(value, 0.0) if np.isfinite(value) else 0.0
+
+
+def _finite_array(values: pd.Series | np.ndarray, default: float) -> np.ndarray:
+    arr = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
+    arr = arr[np.isfinite(arr)]
+    if len(arr) == 0 and np.isfinite(default):
+        return np.array([float(default)])
+    return arr
+
+
+def _finite_mean(values: pd.Series | np.ndarray, default: float) -> float:
+    arr = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
+    arr = arr[np.isfinite(arr)]
+    return float(arr.mean()) if len(arr) else float(default)
+
+
+def _finite_or_default(value: float, default: float) -> float:
+    value = float(value)
+    return value if np.isfinite(value) else float(default)
+
+
+def _ml_growth_by_step(
+    latest: pd.DataFrame,
+    horizon: int,
+    propensity_model: object | None,
+) -> dict[int, float]:
+    if propensity_model is None or not getattr(propensity_model, "enabled", True):
+        return {}
+    growth_by_step: dict[int, float] = {}
+    for step in range(1, horizon + 1):
+        row = _future_feature_row(latest, step)
+        growth_by_step[step] = _predict_propensity_growth(propensity_model, row)
+    return growth_by_step
+
+
+def _predict_propensity_growth(propensity_model: object, row: pd.DataFrame) -> float:
+    features = build_residual_features(row)
+    try:
+        prediction = propensity_model.predict(features)
+    except Exception:
+        prediction = propensity_model.predict(row)
+    if isinstance(prediction, pd.Series):
+        value = float(prediction.iloc[0])
+    else:
+        value = float(np.asarray(prediction, dtype=float).ravel()[0])
+    return max(value, 0.0) if np.isfinite(value) else 0.0
+
+
+def _future_inputs(
+    df: pd.DataFrame,
+    now_pos: int,
+    step: int,
+    j_history: np.ndarray,
+    c_history: np.ndarray,
+    tcf_history: np.ndarray,
+    cip_history: np.ndarray,
+    pressure_history: np.ndarray,
+    age_history: np.ndarray,
+    params: MechanisticParams,
+    rng: np.random.Generator,
+    deterministic: bool,
+    use_known_future_inputs: bool,
+) -> tuple[float, float, float, float, float, float]:
+    future_pos = now_pos + step
+    if use_known_future_inputs and future_pos < len(df):
+        row = df.iloc[[future_pos]].copy()
+        j_future = float(flux_lmh_to_m_per_day(row["stage_3_flux"]).iloc[0])
+        c_future = float(compute_c_foulant(row, params.weights).iloc[0])
+        tcf_future = float(pd.to_numeric(row["tcf"], errors="coerce").iloc[0])
+        cip_future = float(
+            pd.to_numeric(row.get("cip", pd.Series(0.0, index=row.index)), errors="coerce").fillna(0.0).iloc[0]
+        )
+        pressure_future = float(compute_pressure_modifier(row, params.pressure_weight).iloc[0])
+        age_future = float(compute_age_modifier(row, params.age_weight).iloc[0])
+        return (
+            _finite_or_default(j_future, float(j_history[-1])),
+            _finite_or_default(c_future, float(c_history[-1])),
+            max(_finite_or_default(tcf_future, float(tcf_history[-1])), EPS),
+            max(_finite_or_default(cip_future, float(cip_history[-1])), 0.0),
+            _finite_or_default(pressure_future, float(pressure_history[-1])),
+            _finite_or_default(age_future, float(age_history[-1])),
+        )
+
+    if deterministic:
+        return (
+            float(j_history[-1]),
+            float(c_history[-1]),
+            max(float(tcf_history[-1]), EPS),
+            max(float(cip_history[-1]), 0.0),
+            max(float(pressure_history[-1]), 0.5),
+            max(float(age_history[-1]), 0.5),
+        )
+
+    return (
+        float(rng.choice(j_history)),
+        float(rng.choice(c_history)),
+        max(float(rng.choice(tcf_history)), EPS),
+        max(float(rng.choice(cip_history)), 0.0),
+        float(rng.choice(pressure_history)),
+        float(rng.choice(age_history)),
+    )
 
 
 def _false_alarm_rate(

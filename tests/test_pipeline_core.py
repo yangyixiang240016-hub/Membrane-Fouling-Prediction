@@ -191,6 +191,40 @@ def test_mechanistic_simulation_uses_cip_to_reduce_resistance():
     assert result.R_f.iloc[3] <= result.R_f.iloc[2]
 
 
+def test_open_loop_forecast_uses_two_layer_state_updates():
+    from src.prediction import open_loop_forecast
+
+    df = _long_frame(periods=8).set_index("date")
+    df["cip"] = 0
+    params = _mechanistic_params(
+        R_m=1.0,
+        alpha_rev=0.0,
+        alpha_irrev=0.0,
+        gamma_rev=0.2,
+        k_cip_rev=0.0,
+        k_cip_irrev=0.0,
+        initial_rev_fraction=0.5,
+    )
+    state_R_f = pd.Series(2.0, index=df.index)
+    state_R_rev = pd.Series(2.0, index=df.index)
+    state_R_irrev = pd.Series(0.0, index=df.index)
+
+    forecast = open_loop_forecast(
+        df,
+        params,
+        now_pos=2,
+        horizon=1,
+        state_R_f=state_R_f,
+        state_P=None,
+        state_R_rev=state_R_rev,
+        state_R_irrev=state_R_irrev,
+        n_samples=1,
+    )
+
+    expected = 1.0 / ((1.0 + 1.6) * 1.0)
+    np.testing.assert_allclose(forecast.iloc[0], expected)
+
+
 def test_ekf_returns_finite_predictions_and_positive_covariance():
     from src.ekf import run_ekf
 
