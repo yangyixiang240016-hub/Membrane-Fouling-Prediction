@@ -269,6 +269,7 @@ def train_validation_split(df: pd.DataFrame, train_fraction: float = 0.7) -> tup
 
 
 def _params_from_vector(x: np.ndarray) -> MechanisticParams:
+    x = np.nan_to_num(np.asarray(x, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
     alpha_rev = max(float(x[1]), 0.0)
     alpha_irrev = alpha_rev * float(np.clip(x[2], 0.0, 1.0))
     k_cip_rev = max(float(x[4]), 0.0)
@@ -298,11 +299,11 @@ def _training_multistep_loss(
     y = pd.to_numeric(y_true, errors="coerce")
     pred = pd.to_numeric(y_pred, errors="coerce")
     cip_values = pd.to_numeric(cip, errors="coerce").fillna(0).to_numpy(dtype=float)
-    max_horizon = max(horizons)
-    if len(y) <= max_horizon + 1:
-        return 0.0
+    step = max(1, int(origin_step))
     for horizon in horizons:
-        for origin in range(0, len(y) - horizon, max(1, int(origin_step))):
+        if len(y) <= horizon:
+            continue
+        for origin in range(0, len(y) - horizon, step):
             if np.any(cip_values[origin + 1 : origin + horizon + 1] > 0):
                 continue
             actual = float(y.iloc[origin + horizon])
@@ -420,10 +421,21 @@ def physical_reasonableness(
 ) -> dict[str, object]:
     j_avg = float(flux_lmh_to_m_per_day(df["stage_3_flux"]).mean())
     c_avg = float(simulation.C_foulant.mean())
-    daily_growth = params.beta * j_avg * c_avg
+    pressure_avg = float(simulation.pressure_modifier.mean())
+    age_avg = float(simulation.age_modifier.mean())
+    daily_growth = (
+        params.alpha_rev * j_avg * c_avg * pressure_avg
+        + params.alpha_irrev * j_avg * c_avg * age_avg
+    )
     max_allowed = 0.05 * params.R_m
     post_cip_r_m = estimate_clean_resistance(df, method="post_cip")
+    rf_delta = simulation.R_f.diff()
+    non_cip_mask = simulation.I_cip.reindex(rf_delta.index).fillna(0).le(0)
+    non_cip_recovery = rf_delta[non_cip_mask].dropna()
+    non_cip_recovery_rate = float((non_cip_recovery < 0).mean()) if len(non_cip_recovery) else 0.0
     return {
+        "beta_positive": params.beta > 0,
+        "k_cip_positive": params.k_cip > 0,
         "alpha_rev_positive": params.alpha_rev > 0,
         "alpha_irrev_positive": params.alpha_irrev >= 0,
         "gamma_rev_nonnegative": params.gamma_rev >= 0,
@@ -440,5 +452,5 @@ def physical_reasonableness(
         "pressure_weight": params.pressure_weight,
         "age_weight": params.age_weight,
         "initial_rev_fraction": params.initial_rev_fraction,
-        "non_cip_recovery_rate": float((simulation.R_f.diff().dropna() < 0).mean()),
+        "non_cip_recovery_rate": non_cip_recovery_rate,
     }
